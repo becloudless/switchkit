@@ -1,0 +1,1047 @@
+openapi: 3.0.3
+info:
+  title: SKS3200-8E2X web API
+  version: 0.2.0
+  description: |
+    Reverse-engineered JSON API of the SKS3200-8E2X web-managed switch
+    (8x 2.5G + 2x SFP+, Realtek-based, vendor firmware 2.0.0.4 / hw A0,
+    Bootstrap 5 + axios web UI). Verified against a real device.
+
+    How it was derived: the static UI pages (`*.html`, `js/*.js`) are
+    downloadable after login; every endpoint, request body and enum below comes
+    from the axios calls in those pages, and every GET response was captured
+    from the device. Operations marked `x-verified: false` come from the UI
+    source only and were NOT exercised against the device.
+
+    Session
+    -------
+    `GET /authorize` sets a `session` cookie (HttpOnly) plus a `user` cookie
+    (MD5 of the username). All other endpoints require the `session` cookie and
+    otherwise answer `200` with `{"redirect": "http://<host>:80/login.html"}`
+    (JSON endpoints) or `400 Bad Request` (static pages).
+
+    Wire conventions
+    ----------------
+    - Everything is a stringly-typed mix: GET payloads sometimes use strings
+      (`"PortNum": "10"`), sometimes numbers (`"PortNum": 10`), per endpoint.
+    - Per-port data is NOT an array: it is an object with keys `Port_1` ..
+      `Port_<PortNum>`; some endpoints suffix inner keys with the port index
+      (`Stp_Edge_3`, `portTypeId_3`).
+    - POST bodies are JSON (`Content-Type: application/json`). VERIFIED: values
+      must keep the types the UI sends (strings where the UI sends strings);
+      sending numbers instead of strings for `port_vlan.json` gives
+      `400 Bad Request`.
+    - A successful write answers `200` with an EMPTY body; any non-empty body
+      means failure. A rejected write answers `400 Error 400: Bad Request`.
+    - Writes are applied to the running configuration only. Persist them with
+      `POST /save_all_configs.json` (the UI calls it after every change).
+    - Port numbering: 1-8 = 2.5G copper, 9-10 = SFP+ (`PortMode`
+      `PORT_MODE_8_PLUS_2`).
+    - `tag_vlan.json` and `mac_get_*_mac_entries.json` are Server-Sent Events
+      streams (`Content-Type: text/event-stream`), one `data: <json>` frame per
+      record, followed by a blank line; the connection closes at the end.
+servers:
+  - url: http://{host}
+    variables:
+      host:
+        default: 192.168.10.12
+security:
+  - sessionCookie: []
+tags:
+  - name: auth
+  - name: system
+  - name: network
+  - name: port
+  - name: vlan
+  - name: l2
+  - name: mac
+  - name: igmp
+  - name: maintenance
+paths:
+  /authorize:
+    get:
+      operationId: authorize
+      tags: [auth]
+      summary: Log in
+      description: |
+        VERIFIED. Credentials are sent as lower-case hex MD5 digests in the
+        query string. On success the body is the URL to open next
+        (`http://<host>:80/index.html?page=port_statistics.json`, plain text)
+        and `Set-Cookie: session=...` is returned. On failure the body is
+        `{"redirect": ".../login.html"}`.
+      security: []
+      parameters:
+        - name: loginusr
+          in: query
+          required: true
+          description: Lower-case hex MD5 of the username.
+          schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+        - name: loginpwd
+          in: query
+          required: true
+          description: Lower-case hex MD5 of the password.
+          schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+      responses:
+        '200':
+          description: Login result. `Set-Cookie` carries the session on success.
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+          content:
+            text/plain:
+              schema: {type: string}
+            application/json:
+              schema: {$ref: '#/components/schemas/Redirect'}
+  /status.json:
+    get:
+      operationId: getStatus
+      tags: [system]
+      summary: System information
+      x-verified: true
+      responses:
+        '200':
+          description: System info.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Status'}
+  /network_settings.json:
+    get:
+      operationId: getNetworkSettings
+      tags: [network]
+      summary: Management IPv4 settings
+      x-verified: true
+      responses:
+        '200':
+          description: IPv4 settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSettings'}
+  /network_settings_ipv4.json:
+    post:
+      operationId: setNetworkSettings
+      tags: [network]
+      summary: Change the management IPv4 settings
+      description: |
+        DANGEROUS: changing the address cuts the management connection.
+        Body is the serialized UI form; field names are assumed to match
+        `NetworkSettings` (not verified).
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /user_ac_cfg.json:
+    post:
+      operationId: setUserPassword
+      tags: [system]
+      summary: Change the account password
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usr, new_pwd, cur_pwd]
+              properties:
+                usr: {type: string, description: 'MD5 hex of the username'}
+                new_pwd: {type: string, description: 'MD5 hex of the new password'}
+                cur_pwd: {type: string, description: 'MD5 hex of the current password'}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /systemtime_settings.json:
+    get:
+      operationId: getSystemTime
+      tags: [system]
+      summary: System time
+      description: The device has no RTC sync by default (epoch 1970 after boot).
+      x-verified: true
+      responses:
+        '200':
+          description: System time.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemTime'}
+  /language_info.json:
+    get:
+      operationId: getLanguage
+      tags: [system]
+      summary: UI language
+      x-verified: true
+      responses:
+        '200':
+          description: Language.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  language: {type: string, example: en}
+  /save_all_configs.json:
+    post:
+      operationId: saveConfig
+      tags: [maintenance]
+      summary: Persist the running configuration to flash
+      description: VERIFIED. Body `{}`; answers `200` with an empty body.
+      x-verified: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /system_reboot.json:
+    post:
+      operationId: reboot
+      tags: [maintenance]
+      summary: Reboot the switch
+      x-verified: false
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /factory_reset.json:
+    post:
+      operationId: factoryReset
+      tags: [maintenance]
+      summary: Reset the switch to factory defaults
+      description: DESTRUCTIVE. Not exercised.
+      x-verified: false
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /config/download:
+    get:
+      operationId: downloadConfig
+      tags: [maintenance]
+      summary: Download the configuration backup
+      x-verified: false
+      responses:
+        '200':
+          description: Configuration file.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+  /config/upload:
+    post:
+      operationId: uploadConfig
+      tags: [maintenance]
+      summary: Restore a configuration backup
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /firmware/download:
+    get:
+      operationId: downloadFirmware
+      tags: [maintenance]
+      summary: Download the running firmware image
+      x-verified: false
+      responses:
+        '200':
+          description: Firmware image.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+  /firmware/upgrade:
+    post:
+      operationId: upgradeFirmware
+      tags: [maintenance]
+      summary: Upload and flash a firmware image
+      description: |
+        DESTRUCTIVE, not exercised. The UI sends the image in chunks, one POST
+        per chunk with the raw chunk as body; the response of the last chunk
+        contains `Verification:`.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Chunk accepted.
+          content:
+            text/plain:
+              schema: {type: string}
+  /port_setting_load.json:
+    get:
+      operationId: getPortSettings
+      tags: [port]
+      summary: Per-port configuration and negotiated state
+      x-verified: true
+      responses:
+        '200':
+          description: Port settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortSettings'}
+  /apply_user_port_setting.json:
+    post:
+      operationId: applyElectricalPortSettings
+      tags: [port]
+      summary: Configure copper ports (1-8)
+      description: |
+        `port_list` holds the target port numbers; `port_sts`, `port_spd_duplex`
+        and `flow_ctrl` are single values applied to all of them.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                port_sts: {type: string, enum: [Enable, Disable]}
+                port_spd_duplex: {$ref: '#/components/schemas/SpeedDuplex'}
+                flow_ctrl: {type: string, enum: ['On', 'Off']}
+                port_num: {type: integer, description: 'length of port_list'}
+                port_list: {type: array, items: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /apply_ext_port_setting.json:
+    post:
+      operationId: applyOpticalPortSettings
+      tags: [port]
+      summary: Configure SFP+ ports (9-10)
+      description: Unlike the copper variant, every field is an array parallel to `port_list`.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                port_sts: {type: array, items: {type: string, enum: [Enable, Disable]}}
+                port_spd_duplex: {type: array, items: {$ref: '#/components/schemas/SpeedDuplex'}}
+                flow_ctrl: {type: array, items: {type: string, enum: ['On', 'Off']}}
+                mode: {type: array, items: {type: integer}, description: 'always 0 in the UI'}
+                port_list: {type: array, items: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_statistics.json:
+    get:
+      operationId: getPortStatistics
+      tags: [port]
+      summary: Per-port link state and packet counters
+      x-verified: true
+      responses:
+        '200':
+          description: Statistics.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortStatistics'}
+  /clear_statistics.json:
+    get:
+      operationId: clearPortStatistics
+      tags: [port]
+      summary: Reset all port counters
+      description: Side effect on a GET. Not exercised.
+      x-verified: false
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_mirror.json:
+    get:
+      operationId: getPortMirror
+      tags: [port]
+      summary: Port mirroring configuration
+      x-verified: true
+      responses:
+        '200':
+          description: Mirror configuration.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortMirror'}
+    post:
+      operationId: setPortMirror
+      tags: [port]
+      summary: Configure port mirroring
+      description: |
+        `mirrored_port_selection` is the list of source ports (as sent by the
+        UI, an array of port-number strings); `mirroring_port_selection` is the
+        monitoring (destination) port, `0` disables mirroring.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Ingress_Status: {type: string, enum: ['0', '1']}
+                Egress_Status: {type: string, enum: ['0', '1']}
+                mirrored_port_selection: {type: array, items: {type: string}}
+                mirroring_port_selection: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_trunk_cfg.json:
+    get:
+      operationId: getPortTrunkConfig
+      tags: [l2]
+      summary: Link aggregation configuration
+      x-verified: true
+      responses:
+        '200':
+          description: LAG configuration.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortTrunkConfig'}
+    post:
+      operationId: setPortTrunkConfig
+      tags: [l2]
+      summary: Configure link aggregation
+      description: Body is the serialized UI form (`system_priority` plus the per-port keys of `PortTrunkConfig`).
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_trunk_refresh.json:
+    get:
+      operationId: getPortTrunkState
+      tags: [l2]
+      summary: Per-port LAG membership state
+      x-verified: true
+      responses:
+        '200':
+          description: LAG state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortTrunkState'}
+  /port_lock_cfg.json:
+    get:
+      operationId: getLoopProtection
+      tags: [l2]
+      summary: Loop protection configuration
+      x-verified: true
+      responses:
+        '200':
+          description: Loop protection.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoopProtection'}
+    post:
+      operationId: setLoopProtection
+      tags: [l2]
+      summary: Configure loop protection
+      description: |
+        The UI shares one page between loop protection and STP. Enabling loop
+        protection sends `loop_stp_sel: loop`, `detect_enable: "1"`,
+        `stp_enable: "0"` here AND to `/stp.json`; disabling both sends
+        `{cPrev: off, detect_enable: "0"}` here and `{stp_enable: "0"}` there.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_loop_status.json:
+    get:
+      operationId: getPortLoopStatus
+      tags: [l2]
+      summary: Per-port loop violation status
+      x-verified: true
+      responses:
+        '200':
+          description: Loop status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoopStatus'}
+  /stp.json:
+    get:
+      operationId: getStp
+      tags: [l2]
+      summary: Spanning tree configuration and per-port state
+      x-verified: true
+      responses:
+        '200':
+          description: STP.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stp'}
+    post:
+      operationId: setStp
+      tags: [l2]
+      summary: Configure spanning tree
+      description: See `setLoopProtection` for the shared page logic.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /storm_ctrl_cfg.json:
+    get:
+      operationId: getStormControl
+      tags: [l2]
+      summary: Storm control per port
+      x-verified: true
+      responses:
+        '200':
+          description: Storm control.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StormControl'}
+    post:
+      operationId: setStormControl
+      tags: [l2]
+      summary: Configure storm control on a port
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                port: {type: integer}
+                rate: {type: integer}
+                state: {type: integer, enum: [0, 1]}
+                storm_type:
+                  type: string
+                  enum: [broadcast, multicast, unknown_unicast, unknown_multicast]
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /port_vlan.json:
+    get:
+      operationId: getPortVlan
+      tags: [vlan]
+      summary: Per-port PVID and accepted frame type
+      x-verified: true
+      responses:
+        '200':
+          description: Port VLAN settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PortVlan'}
+    post:
+      operationId: setPortVlan
+      tags: [vlan]
+      summary: Set PVID and accepted frame type for a list of ports
+      description: |
+        VERIFIED with a no-op write. All values must be JSON strings and
+        `port_based_vlan_selection` must be an array, otherwise `400`.
+      x-verified: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [port_based_vlan_frame_type, port_based_vlan_pvid_input, port_based_vlan_selection]
+              properties:
+                port_based_vlan_frame_type:
+                  type: string
+                  enum: ['0', '1', '2']
+                  description: '0 = all, 1 = tagged only, 2 = untagged only'
+                port_based_vlan_pvid_input: {type: string, example: '1'}
+                port_based_vlan_selection:
+                  type: array
+                  items: {type: string}
+                  description: Port numbers.
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+        '400':
+          description: Rejected (wrong types, unknown VLAN, ...).
+          content:
+            text/plain:
+              schema: {type: string}
+  /all_port_pvid.json:
+    get:
+      operationId: getAllPortPvid
+      tags: [vlan]
+      summary: PVID of every port
+      description: Index 0 is a placeholder; ports start at index 1.
+      x-verified: true
+      responses:
+        '200':
+          description: PVIDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  port_pvids: {type: array, items: {type: integer}}
+  /get_vlan_list.json:
+    get:
+      operationId: getVlanIds
+      tags: [vlan]
+      summary: IDs of the existing VLANs
+      x-verified: true
+      responses:
+        '200':
+          description: VLAN IDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vlan_ids: {type: array, items: {type: string}}
+  /tag_vlan.json:
+    get:
+      operationId: getTagVlans
+      tags: [vlan]
+      summary: 802.1Q VLAN table (SSE stream)
+      description: |
+        Server-Sent Events. First frame `data: {"PortNum":10}`, then one frame
+        per VLAN (`VlanEntry`). `port_states` / `port_pvids` have one entry per
+        port (index 0 = port 1 in this response).
+      x-verified: true
+      responses:
+        '200':
+          description: Event stream of `VlanEntry` frames.
+          content:
+            text/event-stream:
+              schema: {type: string}
+    post:
+      operationId: setTagVlans
+      tags: [vlan]
+      summary: Create/update/delete 802.1Q VLANs
+      description: |
+        Port state values: 0 = not a member, 1 = untagged, 2 = tagged. In the
+        REQUEST `port_states` has a dummy `0` at index 0 so that the array is
+        1-based (port N at index N). `vlan_id` is a string in the request.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deletedVlans:
+                  type: array
+                  items: {type: string}
+                updatedVlans:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      vlan_id: {type: string}
+                      vlan_name: {type: string}
+                      port_states:
+                        type: array
+                        items: {type: integer, enum: [0, 1, 2]}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /mac_get_dynamic_mac_entries.json:
+    get:
+      operationId: getDynamicMacs
+      tags: [mac]
+      summary: Learned MAC address table (SSE stream)
+      description: |
+        One frame `data: [ {...}, ... ]` of `DynamicMac` elements. VERIFIED.
+        `Dynamic_portid` 0 = the switch itself (CPU).
+      x-verified: true
+      responses:
+        '200':
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: {type: string}
+  /mac_clear_dynamic_mac_entries.json:
+    post:
+      operationId: clearDynamicMacs
+      tags: [mac]
+      summary: Flush the learned MAC table
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /mac_get_static_mac_entries.json:
+    get:
+      operationId: getStaticMacs
+      tags: [mac]
+      summary: Static MAC entries (SSE stream)
+      description: Empty stream when there are no entries.
+      x-verified: true
+      responses:
+        '200':
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: {type: string}
+  /mac_add_static_mac_entries.json:
+    post:
+      operationId: addStaticMac
+      tags: [mac]
+      summary: Add a static MAC entry
+      description: Body is the serialized UI form; field names not captured yet.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /mac_delete_static_mac_entries.json:
+    post:
+      operationId: deleteStaticMac
+      tags: [mac]
+      summary: Delete a static MAC entry
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mac_addr_txt: {type: string}
+                vlan_text: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /mac_clear_static_mac_entries.json:
+    post:
+      operationId: clearStaticMacs
+      tags: [mac]
+      summary: Remove all static MAC entries
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /igmp_config.json:
+    get:
+      operationId: getIgmpConfig
+      tags: [igmp]
+      summary: IGMP snooping global configuration
+      x-verified: true
+      responses:
+        '200':
+          description: IGMP configuration.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IgmpConfig'}
+    post:
+      operationId: setIgmpConfig
+      tags: [igmp]
+      summary: Set IGMP snooping global configuration
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IgmpConfig'}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /igmp_rp_config.json:
+    get:
+      operationId: getIgmpRouterPorts
+      tags: [igmp]
+      summary: IGMP router ports
+      description: Empty object when none are configured. Entry shape not captured.
+      x-verified: false
+      responses:
+        '200':
+          description: Router ports.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+    post:
+      operationId: addIgmpRouterPort
+      tags: [igmp]
+      summary: Add an IGMP router port
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vlan_id: {type: string}
+                port_id: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /igmp_rp_del_config.json:
+    post:
+      operationId: deleteIgmpRouterPort
+      tags: [igmp]
+      summary: Delete an IGMP router port
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vlan_id: {type: string}
+                port_id: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /igmp_query_config.json:
+    get:
+      operationId: getIgmpQueriers
+      tags: [igmp]
+      summary: IGMP querier configuration
+      description: Entry shape not captured (only `total_entries - 0` seen).
+      x-verified: false
+      responses:
+        '200':
+          description: Queriers.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+    post:
+      operationId: addIgmpQuerier
+      tags: [igmp]
+      summary: Add an IGMP querier
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                igmp_version: {type: string}
+                protocol_type: {type: string}
+                query_ip: {type: string}
+                vlan_id: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+  /igmp_query_del_config.json:
+    post:
+      operationId: deleteIgmpQuerier
+      tags: [igmp]
+      summary: Delete an IGMP querier
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vlan_id: {type: string}
+                igmp_version: {type: string}
+                query_ip: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/WriteOk'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+  responses:
+    WriteOk:
+      description: Success. The body is EMPTY; a non-empty body means failure.
+  schemas:
+    Redirect:
+      type: object
+      description: Returned instead of the payload when the session is missing or invalid.
+      properties:
+        redirect: {type: string, example: 'http://192.168.10.12:80/login.html'}
+    Status:
+      type: object
+      properties:
+        temperature: {type: string, example: '45', description: 'Degrees Celsius.'}
+        sys_ipv4: {type: string, example: 192.168.10.12}
+        sys_macaddr: {type: string, example: '8C:A6:82:71:CB:1C'}
+        fw_ver: {type: string, example: 2.0.0.4}
+        hw_ver: {type: string, example: A0}
+        des: {type: string, example: SKS3200-8E2X, description: Device description/model.}
+    NetworkSettings:
+      type: object
+      properties:
+        ipAddress: {type: string}
+        netmask: {type: string}
+        gateway: {type: string}
+        dhcpEnabled: {type: string, enum: ['0', '1']}
+        dnsServer: {type: string}
+        autoDnsEnabled: {type: string, enum: ['0', '1']}
+    SystemTime:
+      type: object
+      properties:
+        timeVal: {type: string, example: '01:56:28'}
+        dateVal: {type: string, example: 04/01/1970, description: dd/mm/yyyy}
+        timezoneOffsetVal: {type: string, example: '+08:00'}
+        daylightSavingVal: {type: string, example: '0'}
+    SpeedDuplex:
+      type: string
+      description: Copper ports accept Auto..2500Mbps Full; SFP+ ports Auto, 1000Mbps Full, 2500Mbps Full, 10Gbps Full.
+      enum:
+        - Auto
+        - 10Mbps Half
+        - 10Mbps Full
+        - 100Mbps Half
+        - 100Mbps Full
+        - 1000Mbps Full
+        - 2500Mbps Full
+        - 10Gbps Full
+    PortSettings:
+      type: object
+      description: Plus `Port_1` .. `Port_<PortNum>` objects of type `PortSetting`.
+      properties:
+        PortNum: {type: string, example: '10'}
+        PortMode: {type: string, example: PORT_MODE_8_PLUS_2}
+      additionalProperties:
+        $ref: '#/components/schemas/PortSetting'
+    PortSetting:
+      type: object
+      properties:
+        Port_Id: {type: string}
+        Port_Status: {type: string, enum: [Enabled, Disabled]}
+        Spd_Duplex_Cfg: {type: string, description: Configured value (see SpeedDuplex).}
+        Spd_Duplex_Actual: {type: string, example: Link Down, description: 'e.g. "Link Down", "10GbpsFull".'}
+        Flow_Ctrl_Cfg: {type: string, enum: ['On', 'Off']}
+        Flow_Ctrl_Actual: {type: string, enum: ['On', 'Off']}
+        EEE_Status: {type: string, example: eee_inactive, description: 'eee_inactive / eee_na / ...'}
+        Combo: {type: integer, description: SFP+ ports only.}
+        Is_extPhy: {type: integer, description: SFP+ ports only.}
+        Ext_Port_Speed: {type: array, items: {type: integer}, description: 'SFP+ ports only; contents look like uninitialised memory.'}
+        Ext_Port_Duplex: {type: array, items: {type: integer}, description: 'SFP+ ports only; contents look like uninitialised memory.'}
+    PortStatistics:
+      type: object
+      properties:
+        PortNum: {type: string}
+      additionalProperties:
+        $ref: '#/components/schemas/PortStat'
+    PortStat:
+      type: object
+      description: Counters are decimal strings.
+      properties:
+        Port_Id: {type: string}
+        Port_Status: {type: string, enum: [Enabled, Disabled]}
+        Link_Status: {type: string, example: 10GbpsFull, description: '"Link Down" or the negotiated speed.'}
+        TxGoodPkt: {type: string}
+        TxBadPkt: {type: string}
+        RxGoodPkt: {type: string}
+        RxBadPkt: {type: string}
+    PortMirror:
+      type: object
+      properties:
+        PortNum: {type: string}
+        MonitoringPortId: {type: string, description: '0 = mirroring disabled.'}
+      additionalProperties:
+        type: object
+        properties:
+          Port_Id: {type: string}
+          Ingress_Status: {type: string, enum: [Enabled, Disabled]}
+          Egress_Status: {type: string, enum: [Enabled, Disabled]}
+    PortTrunkConfig:
+      type: object
+      description: |
+        `Port_N` objects whose keys carry the port index suffix, e.g.
+        `portTypeId_3`. `portTypeId`: 0 = static, 1 = LAG, 2 = LACP;
+        `lacpTimeoutId`: 0 = short, 1 = long.
+      properties:
+        PortNum: {type: integer}
+        system_priority: {type: integer, example: 32768}
+      additionalProperties:
+        type: object
+        additionalProperties: {type: integer}
+    PortTrunkState:
+      type: object
+      properties:
+        PortNum: {type: integer}
+      additionalProperties:
+        type: object
+        description: 'Single key `Port_N_state` (0 = not aggregated, 1 = in a trunk).'
+        additionalProperties: {type: integer}
+    LoopProtection:
+      type: object
+      properties:
+        PortNum: {type: string}
+        cPrev: {type: string, enum: ['on', 'off']}
+        detect_enable: {type: string, enum: ['0', '1']}
+        time_interval: {type: string, example: '10'}
+        recover_time: {type: string, example: '2'}
+      additionalProperties:
+        type: object
+        description: 'Single key `Violdetd_N`.'
+        additionalProperties: {type: string}
+    LoopStatus:
+      type: object
+      description: Flat keys `Violdetd_1` .. `Violdetd_N` (0/1 as strings) plus `PortNum`.
+      additionalProperties: {type: string}
+    Stp:
+      type: object
+      properties:
+        stp_enable: {type: string, enum: ['0', '1']}
+        stp_rstp_mode: {type: string, example: RSTP}
+        num_ports: {type: string}
+      additionalProperties:
+        type: object
+        description: Keys carry the port index suffix (`Stp_Edge_3`, `Stp_Status_3`, `Hw_Port_Id_3`).
+        additionalProperties: {type: string}
+    StormControl:
+      type: object
+      properties:
+        portnum: {type: integer}
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              port_id: {type: integer}
+              sctrl_bcast: {type: integer, description: 'Rate limit, 0 = off.'}
+              sctrl_mcast: {type: integer}
+              sctrl_unucast: {type: integer}
+              sctrl_unmcast: {type: integer}
+    PortVlan:
+      type: object
+      properties:
+        PortNum: {type: integer}
+      additionalProperties:
+        type: object
+        properties:
+          Port_Id: {type: integer}
+          PVID: {type: integer}
+          Frame_Type: {type: integer, enum: [0, 1, 2], description: '0 = all, 1 = tagged only, 2 = untagged only.'}
+    VlanEntry:
+      type: object
+      description: One SSE frame of `/tag_vlan.json` (after the `{"PortNum":N}` frame).
+      properties:
+        vlan_id: {type: integer}
+        vlan_name: {type: string}
+        port_states:
+          type: array
+          items: {type: integer, enum: [0, 1, 2]}
+          description: '0 = not a member, 1 = untagged, 2 = tagged. Index 0 = port 1.'
+        port_pvids:
+          type: array
+          items: {type: integer}
+    DynamicMac:
+      type: object
+      description: Element of the array in a `/mac_get_dynamic_mac_entries.json` frame.
+      properties:
+        Dynamic_idx: {type: integer}
+        Dynamic_mac_addr: {type: string, example: '00:D4:9E:5B:29:71'}
+        Dynamic_vlan_id: {type: integer}
+        Dynamic_fid: {type: integer}
+        Dynamic_portid: {type: integer, description: '0 = the switch itself.'}
+        Dynamic_age_timer: {type: integer, description: Seconds.}
+    IgmpConfig:
+      type: object
+      properties:
+        igmp: {type: string, enum: ['on', 'off']}
+        fast_leave: {type: string, enum: ['on', 'off']}
+        report_flood: {type: string, enum: ['on', 'off']}

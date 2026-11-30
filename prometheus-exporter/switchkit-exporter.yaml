@@ -1,0 +1,8 @@
+default_username: admin
+default_password: ""
+targets:
+  # address: host or base URL of the web UI; the board is detected.
+  - address: 192.168.10.12
+  - address: 192.168.88.1
+    username: admin
+    password: secret

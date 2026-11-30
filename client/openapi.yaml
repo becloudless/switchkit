@@ -1,0 +1,1511 @@
+openapi: 3.0.3
+info:
+  title: switchkit common switch API
+  version: 0.1.0
+  description: |
+    One vendor-neutral API for every board in `boards/`. It is the contract
+    that the Go client, the Terraform provider and the Prometheus exporter
+    talk to; a per-board driver translates it to the board's own API
+    (`boards/<board>/openapi.yaml`: MikroTik SwOS wire pages, the SKS3200
+    JSON API, the ZX-SWTGW218AS CGI forms).
+
+    One API instance = one switch. Credentials and the address of the switch
+    are connection parameters of the driver, they are not part of this API.
+
+    ## Conventions
+
+    - **Ports** are 1-based integers (`1` = first port on the board,
+      SFP/SFP+ ports follow the copper ports as on the device itself).
+      Collections are keyed by port: `GET /<feature>` lists every port,
+      `GET|PATCH|PUT /<feature>/{port}` reads/writes one.
+    - **Units** are SI and already converted by the driver: watts, volts,
+      milliamps, dBm, degrees Celsius, seconds, kbit/s. No raw wire scales.
+    - **Writes** are `PATCH` (JSON merge patch: omitted = unchanged) for
+      objects made of independent settings, `PUT` (full replace) otherwise.
+    - **Capabilities.** Boards differ a lot. `GET /capabilities` tells which
+      `Feature`s the connected board supports; every operation of a feature
+      carries `x-feature`. Calling an operation of an unsupported feature
+      returns `501` (`unsupported_feature`). A value the board cannot do
+      (for example 10G on a 2.5G port, a name longer than
+      `limits.nameMaxLength`) returns `422` (`unsupported_value`) instead of
+      being silently truncated or dropped.
+    - **Persistence.** On `persistence: explicit-save` boards writes only
+      change the running configuration until `POST /config/save`; on
+      `immediate` boards they are persistent at once and `save` is absent.
+
+    ## Support by board family
+
+    The runtime source of truth is `GET /capabilities`; this is the overview.
+
+    | Feature                     | SKS3200-8E2X | ZX-SWTGW218AS | MikroTik SwOS |
+    | --------------------------- | :----------: | :-----------: | :-----------: |
+    | ports, VLANs, port VLANs    |      x       |       x       |       x       |
+    | per-VLAN egress tagging     |      x       |       x       | css106p only (others: membership-only) |
+    | portStats                   |      x       |       x       |       x       |
+    | portStatsReset              |      x       |               | css318g/328p/354 |
+    | poe                         |              |               | css106p/328p/354/610pi |
+    | sfp (diagnostics)           |              |               |       x       |
+    | vlanMode (per-port mode)    |              |               |       x       |
+    | portIsolation               |              |       x       |       x       |
+    | mirror, stp, stormControl   |      x       |       x       |       x       |
+    | lags                        |      x       |       x       | all but css106p |
+    | loopProtection              |      x       |       x       |               |
+    | rateLimit                   |              |       x       |       x       |
+    | macTable, staticMac         |      x       |       x       |       x       |
+    | igmp                        |      x       |       x       |       x       |
+    | qos                         |              |       x       |               |
+    | snmp                        |              |               |       x       |
+    | health                      |      x       |               |       x       |
+    | credentials                 |      x       |       x       |               |
+    | configSave                  |      x       |       x       |               |
+    | configBackup, firmware      |      x       |               |               |
+    | reboot, factoryReset        |      x       |               |               |
+    | jumboFrame                  |              |       x       |               |
+
+    ## Out of scope
+
+    Vendor-only features without a portable meaning stay in the board
+    clients: MikroTik ACL and ACL counters, SFP rate select, QSFP+ port
+    type, combo-port bit tricks, PoE-in-long-cable, SKS3200 IGMP queriers
+    list, ZX hybrid VLAN mode, SSE streams.
+servers:
+  - url: '{baseUrl}'
+    description: A switchkit gateway, or the in-process driver (see README).
+    variables:
+      baseUrl:
+        default: http://localhost:8080
+tags:
+  - {name: device}
+  - {name: management}
+  - {name: config}
+  - {name: ports}
+  - {name: stats}
+  - {name: poe}
+  - {name: sfp}
+  - {name: vlan}
+  - {name: switching}
+  - {name: lag}
+  - {name: stp}
+  - {name: protection}
+  - {name: mac}
+  - {name: igmp}
+  - {name: qos}
+  - {name: services}
+paths:
+  # ---------------------------------------------------------------- device
+  /capabilities:
+    get:
+      operationId: getCapabilities
+      tags: [device]
+      summary: What the connected board supports
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Capabilities'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /device:
+    get:
+      operationId: getDevice
+      tags: [device]
+      summary: Identity, firmware and uptime
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Device'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /health:
+    get:
+      operationId: getHealth
+      tags: [device]
+      summary: Temperatures, fans, power supplies
+      x-feature: health
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Health'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------ management
+  /management:
+    get:
+      operationId: getManagement
+      tags: [management]
+      summary: Management identity and IPv4 settings
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Management'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putManagement
+      tags: [management]
+      summary: Change the management identity and IPv4 settings
+      description: |
+        DANGEROUS: changing the address or acquisition mode makes the switch
+        leave its current address; the driver must reconnect to `address`.
+        Fields a board does not have (`dns`, `allowFrom`, `identity`) must be
+        omitted, else `422`.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Management'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Management'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        default: {$ref: '#/components/responses/Error'}
+  /management/credentials:
+    put:
+      operationId: putCredentials
+      tags: [management]
+      summary: Change the administrator account
+      x-feature: credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                username: {type: string, description: Only on boards where the account name can be changed.}
+                password: {type: string, format: password}
+      responses:
+        '204': {description: Changed}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ---------------------------------------------------------------- config
+  /config/save:
+    post:
+      operationId: saveConfig
+      tags: [config]
+      summary: Persist the running configuration
+      x-feature: configSave
+      responses:
+        '204': {description: Saved}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /config/backup:
+    get:
+      operationId: downloadConfigBackup
+      tags: [config]
+      summary: Download a configuration backup
+      x-feature: configBackup
+      responses:
+        '200': {description: Backup file, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: restoreConfigBackup
+      tags: [config]
+      summary: Restore a configuration backup (the switch reboots)
+      x-feature: configBackup
+      requestBody:
+        required: true
+        content: {application/octet-stream: {schema: {type: string, format: binary}}}
+      responses:
+        '204': {description: Restored}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /system/reboot:
+    post:
+      operationId: rebootDevice
+      tags: [config]
+      summary: Reboot the switch
+      x-feature: reboot
+      responses:
+        '202': {description: Rebooting}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /system/factory-reset:
+    post:
+      operationId: factoryReset
+      tags: [config]
+      summary: Reset the switch to factory defaults (DESTRUCTIVE)
+      x-feature: factoryReset
+      responses:
+        '202': {description: Resetting}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /system/firmware:
+    get:
+      operationId: downloadFirmware
+      tags: [config]
+      summary: Download the running firmware image
+      x-feature: firmware
+      responses:
+        '200': {description: Firmware image, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: upgradeFirmware
+      tags: [config]
+      summary: Flash a firmware image (the switch reboots)
+      x-feature: firmware
+      requestBody:
+        required: true
+        content: {application/octet-stream: {schema: {type: string, format: binary}}}
+      responses:
+        '202': {description: Upgrading}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ----------------------------------------------------------------- ports
+  /ports:
+    get:
+      operationId: listPorts
+      tags: [ports]
+      summary: Configuration and link state of every port
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Port'}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /ports/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getPort
+      tags: [ports]
+      summary: One port
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Port'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchPort
+      tags: [ports]
+      summary: Change port settings
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/PortConfig'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Port'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        default: {$ref: '#/components/responses/Error'}
+  # ----------------------------------------------------------------- stats
+  /stats:
+    get:
+      operationId: listPortStats
+      tags: [stats]
+      summary: Traffic counters of every port
+      x-feature: portStats
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/PortStats'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /stats/reset:
+    post:
+      operationId: resetPortStats
+      tags: [stats]
+      summary: Reset the counters of every port
+      x-feature: portStatsReset
+      responses:
+        '204': {description: Reset}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /stats/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getPortStats
+      tags: [stats]
+      summary: Traffic counters of one port
+      x-feature: portStats
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/PortStats'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------- poe
+  /poe:
+    get:
+      operationId: listPoe
+      tags: [poe]
+      summary: PoE settings and state of every PoE-capable port
+      x-feature: poe
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Poe'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /poe/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getPoe
+      tags: [poe]
+      summary: PoE of one port
+      x-feature: poe
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Poe'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchPoe
+      tags: [poe]
+      summary: Change PoE settings of a port
+      x-feature: poe
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/PoeConfig'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Poe'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------- sfp
+  /sfp:
+    get:
+      operationId: listSfp
+      tags: [sfp]
+      summary: Transceiver diagnostics of every SFP port
+      x-feature: sfp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Sfp'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /sfp/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getSfp
+      tags: [sfp]
+      summary: Transceiver diagnostics of one SFP port
+      x-feature: sfp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Sfp'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------ vlan
+  /vlans:
+    get:
+      operationId: listVlans
+      tags: [vlan]
+      summary: The VLAN table
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Vlan'}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /vlans/{vlanId}:
+    parameters: [{$ref: '#/components/parameters/VlanIdParam'}]
+    get:
+      operationId: getVlan
+      tags: [vlan]
+      summary: One VLAN
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Vlan'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putVlan
+      tags: [vlan]
+      summary: Create or fully replace a VLAN
+      description: |
+        `id` in the body must equal `vlanId`. Ports not listed in `members`
+        are removed from the VLAN. Every member must carry a `tagging` the
+        board accepts, see `limits.vlanTagging` and the `Tagging` schema;
+        otherwise `422` (`unsupported_value`) and nothing is applied.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Vlan'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Vlan'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteVlan
+      tags: [vlan]
+      summary: Delete a VLAN
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /port-vlans:
+    get:
+      operationId: listPortVlans
+      tags: [vlan]
+      summary: PVID and ingress filtering of every port
+      x-feature: portVlans
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/PortVlan'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /port-vlans/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getPortVlan
+      tags: [vlan]
+      summary: PVID and ingress filtering of one port
+      x-feature: portVlans
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/PortVlan'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchPortVlan
+      tags: [vlan]
+      summary: Change PVID / ingress filtering of a port
+      x-feature: portVlans
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/PortVlanConfig'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/PortVlan'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------- switching
+  /isolation:
+    get:
+      operationId: listIsolation
+      tags: [switching]
+      summary: Port isolation of every port
+      x-feature: portIsolation
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Isolation'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /isolation/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getIsolation
+      tags: [switching]
+      summary: Port isolation of one port
+      x-feature: portIsolation
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Isolation'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putIsolation
+      tags: [switching]
+      summary: Set the ports a port may forward to
+      x-feature: portIsolation
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Isolation'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Isolation'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /mirror:
+    get:
+      operationId: getMirror
+      tags: [switching]
+      summary: Port mirroring
+      x-feature: mirror
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Mirror'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putMirror
+      tags: [switching]
+      summary: Configure port mirroring
+      description: '`422` when more `sources` are given than `limits.maxMirrorSources`.'
+      x-feature: mirror
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Mirror'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Mirror'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /lags:
+    get:
+      operationId: listLags
+      tags: [lag]
+      summary: Link aggregation groups
+      x-feature: lags
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Lag'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /lags/{lagId}:
+    parameters: [{$ref: '#/components/parameters/LagIdParam'}]
+    get:
+      operationId: getLag
+      tags: [lag]
+      summary: One link aggregation group
+      x-feature: lags
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Lag'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putLag
+      tags: [lag]
+      summary: Create or fully replace a link aggregation group
+      x-feature: lags
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Lag'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Lag'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteLag
+      tags: [lag]
+      summary: Delete a link aggregation group
+      x-feature: lags
+      responses:
+        '204': {description: Deleted}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------- stp
+  /stp:
+    get:
+      operationId: getStp
+      tags: [stp]
+      summary: Spanning tree, global
+      x-feature: stp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Stp'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchStp
+      tags: [stp]
+      summary: Change global spanning tree settings
+      x-feature: stp
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/StpConfig'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Stp'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /stp/ports:
+    get:
+      operationId: listStpPorts
+      tags: [stp]
+      summary: Spanning tree state of every port
+      x-feature: stp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/StpPort'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /stp/ports/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getStpPort
+      tags: [stp]
+      summary: Spanning tree state of one port
+      x-feature: stp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/StpPort'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchStpPort
+      tags: [stp]
+      summary: Change spanning tree settings of a port
+      x-feature: stp
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/StpPortConfig'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/StpPort'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------ protection
+  /loop-protection:
+    get:
+      operationId: getLoopProtection
+      tags: [protection]
+      summary: Loop protection
+      x-feature: loopProtection
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/LoopProtection'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putLoopProtection
+      tags: [protection]
+      summary: Configure loop protection
+      x-feature: loopProtection
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/LoopProtection'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/LoopProtection'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /loop-protection/ports:
+    get:
+      operationId: listLoopStatus
+      tags: [protection]
+      summary: Ports blocked by loop protection
+      x-feature: loopProtection
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [port, blocked]
+                  properties:
+                    port: {type: integer, minimum: 1}
+                    blocked: {type: boolean}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /storm-control:
+    get:
+      operationId: listStormControl
+      tags: [protection]
+      summary: Storm control of every port
+      x-feature: stormControl
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/StormControl'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /storm-control/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getStormControl
+      tags: [protection]
+      summary: Storm control of one port
+      x-feature: stormControl
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/StormControl'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putStormControl
+      tags: [protection]
+      summary: Configure storm control of a port
+      description: |
+        Boards with a single rate for all traffic types (MikroTik, in
+        percent) answer `422` when the rules do not share one rate and unit.
+      x-feature: stormControl
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/StormControl'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/StormControl'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /rate-limits:
+    get:
+      operationId: listRateLimits
+      tags: [protection]
+      summary: Bandwidth limits of every port
+      x-feature: rateLimit
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RateLimit'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /rate-limits/{port}:
+    parameters: [{$ref: '#/components/parameters/PortParam'}]
+    get:
+      operationId: getRateLimit
+      tags: [protection]
+      summary: Bandwidth limit of one port
+      x-feature: rateLimit
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/RateLimit'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putRateLimit
+      tags: [protection]
+      summary: Set the bandwidth limit of a port
+      x-feature: rateLimit
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/RateLimit'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/RateLimit'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------- mac
+  /mac/dynamic:
+    get:
+      operationId: listDynamicMacs
+      tags: [mac]
+      summary: The learned MAC address table
+      x-feature: macTable
+      parameters:
+        - {name: vlan, in: query, schema: {type: integer, minimum: 1, maximum: 4094}}
+        - {name: port, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/MacEntry'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: flushDynamicMacs
+      tags: [mac]
+      summary: Flush the learned MAC address table
+      x-feature: macTable
+      responses:
+        '204': {description: Flushed}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /mac/static:
+    get:
+      operationId: listStaticMacs
+      tags: [mac]
+      summary: Static MAC address entries
+      x-feature: staticMac
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/MacEntry'}}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: addStaticMac
+      tags: [mac]
+      summary: Add a static MAC address entry
+      description: '`409` when an entry with the same `mac` (and `vlan`) exists.'
+      x-feature: staticMac
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/MacEntry'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/MacEntry'}}}}
+        '409': {description: Entry already exists, content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteStaticMac
+      tags: [mac]
+      summary: Delete one static MAC entry, or all of them without `mac`
+      x-feature: staticMac
+      parameters:
+        - {name: mac, in: query, schema: {type: string, pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'}}
+        - {name: vlan, in: query, description: Needed when the board keys entries by MAC and VLAN., schema: {type: integer, minimum: 1, maximum: 4094}}
+      responses:
+        '204': {description: Deleted}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------ igmp
+  /igmp:
+    get:
+      operationId: getIgmp
+      tags: [igmp]
+      summary: IGMP snooping
+      x-feature: igmp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Igmp'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchIgmp
+      tags: [igmp]
+      summary: Change IGMP snooping settings
+      x-feature: igmp
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Igmp'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Igmp'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /igmp/groups:
+    get:
+      operationId: listIgmpGroups
+      tags: [igmp]
+      summary: Learned multicast groups
+      x-feature: igmp
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [group, ports]
+                  properties:
+                    group: {type: string, description: Multicast IPv4 address., example: 239.1.1.1}
+                    vlan: {type: integer, minimum: 1, maximum: 4094}
+                    ports:
+                      type: array
+                      items: {type: integer, minimum: 1}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /igmp/router-ports:
+    get:
+      operationId: getIgmpRouterPorts
+      tags: [igmp]
+      summary: Ports facing a multicast router
+      x-feature: igmp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/PortList'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putIgmpRouterPorts
+      tags: [igmp]
+      summary: Set the ports facing a multicast router
+      x-feature: igmp
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/PortList'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/PortList'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # ------------------------------------------------------------------- qos
+  /qos:
+    get:
+      operationId: getQos
+      tags: [qos]
+      summary: Queue weights and port priorities
+      x-feature: qos
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Qos'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: putQos
+      tags: [qos]
+      summary: Set queue weights and port priorities
+      x-feature: qos
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Qos'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Qos'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  # -------------------------------------------------------------- services
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [services]
+      summary: Switch-wide forwarding settings
+      x-feature: jumboFrame
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchSettings
+      tags: [services]
+      summary: Change switch-wide forwarding settings
+      x-feature: jumboFrame
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+  /snmp:
+    get:
+      operationId: getSnmp
+      tags: [services]
+      summary: SNMP agent
+      x-feature: snmp
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Snmp'}}}}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patchSnmp
+      tags: [services]
+      summary: Change the SNMP agent settings
+      x-feature: snmp
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Snmp'}}}
+      responses:
+        '200': {description: Applied, content: {application/json: {schema: {$ref: '#/components/schemas/Snmp'}}}}
+        '422': {$ref: '#/components/responses/UnsupportedValue'}
+        '501': {$ref: '#/components/responses/Unsupported'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  parameters:
+    PortParam:
+      name: port
+      in: path
+      required: true
+      description: 1-based port number.
+      schema: {type: integer, minimum: 1}
+    VlanIdParam:
+      name: vlanId
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1, maximum: 4094}
+    LagIdParam:
+      name: lagId
+      in: path
+      required: true
+      description: Group number, 1-based; at most `limits.maxLags`.
+      schema: {type: integer, minimum: 1}
+  responses:
+    Error:
+      description: Error. `400` bad request, `401` the device rejected the credentials, `404` unknown port / VLAN / group, `502` the device failed or did not answer.
+      content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Unsupported:
+      description: The board does not support this feature (see `GET /capabilities`).
+      content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    UnsupportedValue:
+      description: The board cannot apply a value of the request (not on this port, out of range, too long, ...).
+      content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+  schemas:
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_argument
+            - unauthorized
+            - not_found
+            - conflict
+            - unsupported_feature
+            - unsupported_value
+            - device_error
+            - device_unreachable
+        message: {type: string}
+        field: {type: string, description: 'Offending request field, e.g. `members[3].port`.'}
+    Feature:
+      type: string
+      description: |
+        Optional features. Always present on every board, therefore not
+        listed: `getCapabilities`, `getDevice`, `getManagement`/`putManagement`,
+        ports (`/ports`), VLAN table (`/vlans`).
+
+        `GET /capabilities` lists only what the driver actually implements,
+        which can be less than what the hardware does: an operation whose
+        feature is not listed is answered `501`, whatever the board could do.
+        `vlanMode` has no operation of its own, it means that
+        `PortVlanConfig.mode` is supported.
+      enum:
+        - health
+        - credentials
+        - configSave
+        - configBackup
+        - firmware
+        - reboot
+        - factoryReset
+        - portStats
+        - portStatsReset
+        - poe
+        - sfp
+        - portVlans
+        - vlanMode
+        - portIsolation
+        - mirror
+        - lags
+        - stp
+        - loopProtection
+        - stormControl
+        - rateLimit
+        - macTable
+        - staticMac
+        - igmp
+        - qos
+        - jumboFrame
+        - snmp
+    Capabilities:
+      type: object
+      required: [board, portCount, persistence, features, limits]
+      properties:
+        board:
+          type: string
+          description: Board id, the directory name under `boards/`.
+          example: css610pi
+        portCount: {type: integer, minimum: 1, description: Physical ports, copper and SFP.}
+        persistence:
+          type: string
+          enum: [immediate, explicit-save]
+        features:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Feature'}
+        limits:
+          type: object
+          properties:
+            nameMaxLength: {type: integer, description: Longest port / VLAN name; absent when names are not supported.}
+            maxVlans: {type: integer}
+            maxLags: {type: integer}
+            maxMirrorSources: {type: integer}
+            vlanModes:
+              type: array
+              items: {$ref: '#/components/schemas/VlanMode'}
+            vlanTagging: {$ref: '#/components/schemas/VlanTaggingModel'}
+            stormUnits:
+              type: array
+              items: {$ref: '#/components/schemas/StormUnit'}
+            jumboFrameBytes:
+              type: array
+              items: {type: integer}
+              description: Allowed values of `Settings.jumboFrameBytes`.
+            qosQueues: {type: integer}
+    Device:
+      type: object
+      required: [board, vendor, model]
+      properties:
+        board: {type: string, example: css610pi}
+        vendor: {type: string, example: MikroTik}
+        model: {type: string, example: CSS610-8P-2S+IN}
+        macAddress: {type: string, example: '1C:2A:A3:1A:47:21'}
+        serialNumber: {type: string}
+        firmwareVersion: {type: string, example: '2.21'}
+        firmwareBuild: {type: string}
+        hardwareVersion: {type: string}
+        uptimeSeconds: {type: integer, format: int64}
+    Health:
+      type: object
+      properties:
+        temperatureC: {type: number, description: Single board temperature, on boards that have only one sensor.}
+        boardTemperatureC: {type: number}
+        cpuTemperatureC: {type: number}
+        inputVoltageV: {type: number}
+        powerConsumptionW: {type: number}
+        fans:
+          type: array
+          items:
+            type: object
+            required: [index]
+            properties:
+              index: {type: integer, minimum: 1}
+              rpm: {type: integer}
+        psus:
+          type: array
+          items:
+            type: object
+            required: [index, status]
+            properties:
+              index: {type: integer, minimum: 1}
+              status: {type: string, enum: [ok, failed, unknown]}
+              voltageV: {type: number}
+              currentA: {type: number}
+    Management:
+      type: object
+      properties:
+        identity: {type: string, description: Device name. Absent where the board has none.}
+        acquisition: {type: string, enum: [static, dhcp, dhcp-with-fallback]}
+        address: {type: string, example: 192.168.10.240}
+        netmask: {type: string, example: 255.255.255.0}
+        gateway: {type: string, example: 192.168.10.254}
+        dns:
+          type: array
+          items: {type: string}
+        allowFrom:
+          type: object
+          description: Restrict management access to a source network / VLAN / ports (MikroTik).
+          properties:
+            address: {type: string}
+            prefixLength: {type: integer, minimum: 0, maximum: 32}
+            vlan: {type: integer, minimum: 0, maximum: 4094, description: 0 = any.}
+            ports:
+              type: array
+              items: {type: integer, minimum: 1}
+              description: Empty = any port.
+    # ----- ports
+    LinkSpeed:
+      type: string
+      enum: ['10M', '100M', '200M', '1G', '2.5G', '5G', '10G', '40G']
+    Duplex:
+      type: string
+      enum: [half, full]
+    PortKind:
+      type: string
+      enum: [copper, sfp, sfp-plus, qsfp-plus, combo]
+    PortConfig:
+      type: object
+      description: Writable settings of a port.
+      properties:
+        name: {type: string, description: Limited to `limits.nameMaxLength`.}
+        enabled: {type: boolean}
+        autoNegotiation: {type: boolean}
+        speed:
+          allOf: [{$ref: '#/components/schemas/LinkSpeed'}]
+          description: |
+            Forced speed when `autoNegotiation` is false. With
+            `autoNegotiation` true it is the advertised ceiling on boards that
+            support it (MikroTik) and must be omitted elsewhere.
+        duplex:
+          allOf: [{$ref: '#/components/schemas/Duplex'}]
+          description: Same rule as `speed`.
+        flowControlRx: {type: boolean, description: 'Boards with one flow-control switch set rx and tx together.'}
+        flowControlTx: {type: boolean}
+        eee: {type: boolean, description: 'Energy Efficient Ethernet. Where the board has a single global switch, it applies to every port and is reported on all of them.'}
+        combo:
+          type: string
+          enum: [auto, copper, sfp]
+          description: Medium of a combo port.
+    Port:
+      allOf:
+        - $ref: '#/components/schemas/PortConfig'
+        - type: object
+          required: [number, kind, link]
+          properties:
+            number: {type: integer, minimum: 1, readOnly: true}
+            kind:
+              allOf: [{$ref: '#/components/schemas/PortKind'}]
+              readOnly: true
+            supportedSpeeds:
+              type: array
+              readOnly: true
+              items: {$ref: '#/components/schemas/LinkSpeed'}
+              description: Speeds this port can be set to.
+            poeCapable: {type: boolean, readOnly: true}
+            link: {$ref: '#/components/schemas/PortLink'}
+    PortLink:
+      type: object
+      readOnly: true
+      description: Negotiated state. `speed` and `duplex` are absent while the link is down.
+      required: [up]
+      properties:
+        up: {type: boolean}
+        speed: {$ref: '#/components/schemas/LinkSpeed'}
+        duplex: {$ref: '#/components/schemas/Duplex'}
+        flowControlRx: {type: boolean}
+        flowControlTx: {type: boolean}
+    PortList:
+      type: object
+      required: [ports]
+      properties:
+        ports:
+          type: array
+          items: {type: integer, minimum: 1}
+    PortStats:
+      type: object
+      required: [port]
+      description: |
+        Counters since boot or the last reset. Every counter is optional,
+        a board only reports what its hardware counts. Boards that only have
+        good/bad packet totals (SKS3200, ZX-SWTGW218AS) fill `rxPackets` /
+        `txPackets` and `rxErrors` / `txErrors`.
+      properties:
+        port: {type: integer, minimum: 1}
+        rxBytes: {type: integer, format: int64}
+        txBytes: {type: integer, format: int64}
+        rxPackets: {type: integer, format: int64}
+        txPackets: {type: integer, format: int64}
+        rxUnicast: {type: integer, format: int64}
+        txUnicast: {type: integer, format: int64}
+        rxBroadcast: {type: integer, format: int64}
+        txBroadcast: {type: integer, format: int64}
+        rxMulticast: {type: integer, format: int64}
+        txMulticast: {type: integer, format: int64}
+        rxErrors: {type: integer, format: int64}
+        txErrors: {type: integer, format: int64}
+        rxFcsErrors: {type: integer, format: int64}
+        rxAlignErrors: {type: integer, format: int64}
+        rxPauses: {type: integer, format: int64}
+        txPauses: {type: integer, format: int64}
+        txCollisions: {type: integer, format: int64}
+        rxBitsPerSecond: {type: integer, format: int64}
+        txBitsPerSecond: {type: integer, format: int64}
+        rxFrameSizes:
+          type: object
+          additionalProperties: {type: integer, format: int64}
+          description: 'Frames per size bucket, keyed by `64`, `65-127`, `128-255`, `256-511`, `512-1023`, `1024-1518`, `1519+` (the buckets a board lacks are absent).'
+        txFrameSizes:
+          type: object
+          additionalProperties: {type: integer, format: int64}
+          description: Same keys as `rxFrameSizes`.
+    # ----- poe
+    PoeMode:
+      type: string
+      enum: [off, auto, 'on']
+    PoeStatus:
+      type: string
+      enum:
+        - none
+        - disabled
+        - waiting_for_load
+        - powered_on
+        - overload
+        - short_circuit
+        - voltage_too_high
+        - voltage_too_low
+        - current_too_low
+        - power_cycle
+        - controller_error
+    PoeConfig:
+      type: object
+      properties:
+        mode: {$ref: '#/components/schemas/PoeMode'}
+        priority: {type: integer, minimum: 1, description: 'Priority level, 1 is the highest. The range is board specific, out of range is `422`.'}
+        voltageLevel: {type: string, enum: [auto, low, high]}
+        lldpEnabled: {type: boolean}
+    Poe:
+      allOf:
+        - $ref: '#/components/schemas/PoeConfig'
+        - type: object
+          required: [port]
+          properties:
+            port: {type: integer, minimum: 1}
+            status:
+              allOf: [{$ref: '#/components/schemas/PoeStatus'}]
+              readOnly: true
+            powerW: {type: number, readOnly: true}
+            voltageV: {type: number, readOnly: true}
+            currentMa: {type: number, readOnly: true}
+            lldpPowerW: {type: number, readOnly: true}
+    # ----- sfp
+    Sfp:
+      type: object
+      required: [port, present]
+      description: Transceiver diagnostics, read only. Fields the module does not report are absent.
+      properties:
+        port: {type: integer, minimum: 1}
+        present: {type: boolean}
+        vendor: {type: string}
+        partNumber: {type: string}
+        revision: {type: string}
+        serial: {type: string}
+        manufactureDate: {type: string}
+        type: {type: string}
+        temperatureC: {type: number}
+        voltageV: {type: number}
+        txBiasMa: {type: number}
+        txPowerDbm: {type: number}
+        rxPowerDbm: {type: number}
+    # ----- vlan
+    VlanMode:
+      type: string
+      description: |
+        `disabled` no VLAN handling, `optional` frames of unknown VLANs are
+        still forwarded, `enabled` ingress is checked against the VLAN table,
+        `strict` ingress and egress are both checked. Boards that are always
+        802.1Q only have `enabled`.
+      enum: [disabled, optional, enabled, strict]
+    Tagging:
+      type: string
+      description: |
+        Egress tagging of a port in a VLAN.
+
+        - `tagged`: the VLAN header is always present on egress.
+        - `untagged`: the VLAN header is always stripped on egress.
+        - `asIs`: the frame leaves as it came in (MikroTik css106p "leave as
+          is", the only value it has besides tagged / untagged).
+        - `unspecified`: the board does not store tagging per VLAN and port
+          (`limits.vlanTagging` is `membership-only`). Returned on reads;
+          on writes it is the only accepted value (or omit the field).
+
+        Writing `tagged`, `untagged` or `asIs` on a `membership-only` board
+        returns `422` (`unsupported_value`) instead of being ignored.
+      enum: [tagged, untagged, asIs, unspecified]
+    VlanTaggingModel:
+      type: string
+      description: |
+        `per-vlan`: every (VLAN, port) membership carries its own `tagging`
+        (SKS3200, ZX-SWTGW218AS, MikroTik css106p). `membership-only`:
+        only the membership is stored and `tagging` is always `unspecified`
+        (MikroTik css318g / css328p / css354 / css610g / css610pi, whose
+        SwOS firmware has a membership bit per VLAN and no egress header
+        field). On those boards ingress handling is controlled by
+        `PortVlanConfig` only.
+      enum: [per-vlan, membership-only]
+    VlanMember:
+      type: object
+      required: [port]
+      properties:
+        port: {type: integer, minimum: 1}
+        tagging:
+          allOf: [{$ref: '#/components/schemas/Tagging'}]
+          default: unspecified
+          description: |
+            Required to be `tagged`, `untagged` or `asIs` on write when
+            `limits.vlanTagging` is `per-vlan`; defaults to `unspecified`,
+            which such boards reject. Always `unspecified` on
+            `membership-only` boards.
+    Vlan:
+      type: object
+      required: [id, members]
+      properties:
+        id: {type: integer, minimum: 1, maximum: 4094}
+        name: {type: string, description: Limited to `limits.nameMaxLength`.}
+        members:
+          type: array
+          items: {$ref: '#/components/schemas/VlanMember'}
+        igmpSnooping: {type: boolean, description: Per-VLAN IGMP snooping, where the board has it.}
+    AcceptFrameType:
+      type: string
+      enum: [all, tagged, untagged]
+    PortVlanConfig:
+      type: object
+      properties:
+        mode:
+          allOf: [{$ref: '#/components/schemas/VlanMode'}]
+          description: |
+            VLAN handling of this port (MikroTik keeps it per port, there is
+            no global switch). Only on boards with the `vlanMode` feature,
+            elsewhere VLAN handling is always on; `422` for a value outside
+            `limits.vlanModes`.
+        pvid: {type: integer, minimum: 1, maximum: 4094, description: VLAN given to untagged ingress frames.}
+        acceptFrameType: {$ref: '#/components/schemas/AcceptFrameType'}
+        forcePvid: {type: boolean, description: Apply `pvid` to every ingress frame, tagged or not (MikroTik).}
+    PortVlan:
+      allOf:
+        - $ref: '#/components/schemas/PortVlanConfig'
+        - type: object
+          required: [port]
+          properties:
+            port: {type: integer, minimum: 1}
+    # ----- switching
+    Isolation:
+      type: object
+      required: [port, forwardTo]
+      properties:
+        port: {type: integer, minimum: 1}
+        forwardTo:
+          type: array
+          items: {type: integer, minimum: 1}
+          description: 'Ports that frames received on `port` may be forwarded to. Default: every other port.'
+    MirrorDirection:
+      type: string
+      enum: [rx, tx, both]
+    Mirror:
+      type: object
+      required: [sources]
+      properties:
+        destination:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Port that receives the copies. `null` = mirroring disabled.
+        sources:
+          type: array
+          items:
+            type: object
+            required: [port, direction]
+            properties:
+              port: {type: integer, minimum: 1}
+              direction: {$ref: '#/components/schemas/MirrorDirection'}
+    Lag:
+      type: object
+      required: [id, mode, members]
+      properties:
+        id: {type: integer, minimum: 1}
+        mode:
+          type: string
+          enum: [static, lacp-active, lacp-passive]
+        members:
+          type: array
+          items: {type: integer, minimum: 1}
+    # ----- stp
+    StpConfig:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        mode: {type: string, enum: [stp, rstp]}
+        priority: {type: integer, minimum: 0, maximum: 61440, multipleOf: 4096}
+        maxAgeSeconds: {type: integer, minimum: 6, maximum: 40}
+        helloTimeSeconds: {type: integer, minimum: 1, maximum: 10}
+        forwardDelaySeconds: {type: integer, minimum: 4, maximum: 30}
+        pathCostMode: {type: string, enum: [short, long], description: Where the board offers both.}
+    Stp:
+      allOf:
+        - $ref: '#/components/schemas/StpConfig'
+        - type: object
+          properties:
+            rootBridgeMac: {type: string, readOnly: true}
+            rootPathCost: {type: integer, readOnly: true}
+            rootPort: {type: integer, minimum: 1, nullable: true, readOnly: true, description: '`null` when this switch is the root.'}
+    TriState:
+      type: string
+      enum: [auto, 'yes', 'no']
+    StpPortState:
+      type: string
+      enum: [disabled, blocking, listening, learning, forwarding]
+    StpPortConfig:
+      type: object
+      properties:
+        pathCost: {type: integer, minimum: 0, description: 0 = automatic.}
+        priority: {type: integer, minimum: 0, maximum: 240, multipleOf: 16}
+        edge: {$ref: '#/components/schemas/TriState'}
+        pointToPoint: {$ref: '#/components/schemas/TriState'}
+    StpPort:
+      allOf:
+        - $ref: '#/components/schemas/StpPortConfig'
+        - type: object
+          required: [port]
+          properties:
+            port: {type: integer, minimum: 1}
+            state:
+              allOf: [{$ref: '#/components/schemas/StpPortState'}]
+              readOnly: true
+            role: {type: string, readOnly: true, example: designated}
+    # ----- protection
+    LoopProtection:
+      type: object
+      required: [mode]
+      properties:
+        mode: {type: string, enum: [off, detect, prevent]}
+        intervalSeconds: {type: integer, minimum: 1}
+        recoverSeconds: {type: integer, minimum: 1}
+    StormUnit:
+      type: string
+      enum: [percent, kbps, pps]
+    StormRule:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        rate: {type: integer, minimum: 0, description: In `unit`. Required when enabled.}
+        unit: {$ref: '#/components/schemas/StormUnit'}
+    StormControl:
+      type: object
+      required: [port]
+      properties:
+        port: {type: integer, minimum: 1}
+        broadcast: {$ref: '#/components/schemas/StormRule'}
+        knownMulticast: {$ref: '#/components/schemas/StormRule'}
+        unknownMulticast: {$ref: '#/components/schemas/StormRule'}
+        unknownUnicast: {$ref: '#/components/schemas/StormRule'}
+    RateLimit:
+      type: object
+      required: [port]
+      properties:
+        port: {type: integer, minimum: 1}
+        ingressKbps: {type: integer, minimum: 0, nullable: true, description: '`null` = unlimited.'}
+        egressKbps: {type: integer, minimum: 0, nullable: true, description: '`null` = unlimited.'}
+    # ----- mac
+    MacEntry:
+      type: object
+      required: [mac, ports]
+      properties:
+        mac: {type: string, pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$', example: 'AA:BB:CC:DD:EE:FF'}
+        vlan: {type: integer, minimum: 1, maximum: 4094, description: Absent on boards whose table has no VLAN column.}
+        ports:
+          type: array
+          minItems: 1
+          items: {type: integer, minimum: 1}
+          description: Learned entries have exactly one port.
+    # ----- igmp
+    Igmp:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        version: {type: string, enum: [v2, v3]}
+        fastLeave: {type: boolean}
+        querier: {type: boolean}
+        reportFlood: {type: boolean}
+    # ----- qos
+    Qos:
+      type: object
+      required: [queues, portQueues]
+      properties:
+        queues:
+          type: array
+          items:
+            type: object
+            required: [queue]
+            properties:
+              queue: {type: integer, minimum: 1}
+              weight: {type: integer, minimum: 1, nullable: true, description: '`null` = strict priority.'}
+        portQueues:
+          type: array
+          items:
+            type: object
+            required: [port, queue]
+            properties:
+              port: {type: integer, minimum: 1}
+              queue: {type: integer, minimum: 1}
+    # ----- services
+    Settings:
+      type: object
+      properties:
+        jumboFrameBytes: {type: integer, description: Maximum frame size; allowed values in `limits.jumboFrameBytes`.}
+    Snmp:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        community: {type: string}
+        contact: {type: string}
+        location: {type: string}

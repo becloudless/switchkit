@@ -1,0 +1,1770 @@
+openapi: 3.0.3
+info:
+  title: MikroTik SwOS Lite API - CSS610G
+  version: 1.0.0
+  description: Field map for the SwOS Lite protocol (indexed iNN wire keys), parsed directly from the device's own engine.js at codegen time (see boards/css610g/engine-to-openapi.js) - no hand-authored intermediate schema. Property names are the device's own wire keys; each carries an `x-go-name` extension with a human-readable Go identifier so the generated client is readable. Writable endpoints also expose a POST operation (`put<Name>`) for updating configuration; the device's proprietary non-JSON wire encoding is handled transparently by swoswire.Transport.
+servers:
+  - url: http://{host}
+    variables:
+      host:
+        default: 192.168.88.1
+paths:
+  /link.b:
+    get:
+      operationId: getLink
+      tags:
+        - array
+      summary: GET /link.b - Link
+      description: 'Backs tab(s): Link. Device suggests polling every 3000ms.'
+      responses:
+        "200":
+          description: Link data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkPage'
+    post:
+      operationId: putLink
+      tags:
+        - array
+      summary: POST /link.b - update Link
+      description: Writes Link configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /sfp.b:
+    get:
+      operationId: getSfp
+      tags:
+        - array
+      summary: GET /sfp.b - Sfp
+      description: 'Backs tab(s): SFP. Device suggests polling every 1000ms. Read-only endpoint.'
+      responses:
+        "200":
+          description: Sfp data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SfpPage'
+  /fwd.b:
+    get:
+      operationId: getFwd
+      tags:
+        - object
+      summary: GET /fwd.b - Fwd
+      description: 'Backs tab(s): Port Isolation, Forwarding, VLAN.'
+      responses:
+        "200":
+          description: Fwd data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FwdPage'
+    post:
+      operationId: putFwd
+      tags:
+        - object
+      summary: POST /fwd.b - update Fwd
+      description: Writes Fwd configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FwdPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /lacp.b:
+    get:
+      operationId: getLacp
+      tags:
+        - array
+      summary: GET /lacp.b - Lacp
+      description: 'Backs tab(s): LAG. Device suggests polling every 3000ms.'
+      responses:
+        "200":
+          description: Lacp data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LacpPage'
+    post:
+      operationId: putLacp
+      tags:
+        - array
+      summary: POST /lacp.b - update Lacp
+      description: Writes Lacp configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LacpPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /sys.b:
+    get:
+      operationId: getSys
+      tags:
+        - object
+      summary: GET /sys.b - Sys
+      description: 'Backs tab(s): RSTP, Health, System. Device suggests polling every 1000ms.'
+      responses:
+        "200":
+          description: Sys data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SysPage'
+    post:
+      operationId: putSys
+      tags:
+        - object
+      summary: POST /sys.b - update Sys
+      description: Writes Sys configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SysPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /rstp.b:
+    get:
+      operationId: getRstp
+      tags:
+        - array
+      summary: GET /rstp.b - Rstp
+      description: 'Backs tab(s): RSTP. Device suggests polling every 1000ms.'
+      responses:
+        "200":
+          description: Rstp data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RstpPage'
+    post:
+      operationId: putRstp
+      tags:
+        - array
+      summary: POST /rstp.b - update Rstp
+      description: Writes Rstp configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RstpPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /!stats.b:
+    get:
+      operationId: getStats
+      tags:
+        - array
+      summary: GET /!stats.b - Stats
+      description: 'Backs tab(s): Stats, Errors, Hist. Device suggests polling every 1000ms. Read-only endpoint.'
+      responses:
+        "200":
+          description: Stats data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsPage'
+  /vlan.b:
+    get:
+      operationId: getVlan
+      tags:
+        - list
+      summary: GET /vlan.b - Vlan
+      description: 'Backs tab(s): VLANs. Max 250 entries.'
+      responses:
+        "200":
+          description: Vlan data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlanList'
+    post:
+      operationId: putVlan
+      tags:
+        - list
+      summary: POST /vlan.b - update Vlan
+      description: Writes Vlan configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VlanList'
+      responses:
+        "200":
+          description: Changes applied.
+  /host.b:
+    get:
+      operationId: getHost
+      tags:
+        - list
+      summary: GET /host.b - Host
+      description: 'Backs tab(s): Hosts. Max 12 entries.'
+      responses:
+        "200":
+          description: Host data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostList'
+    post:
+      operationId: putHost
+      tags:
+        - list
+      summary: POST /host.b - update Host
+      description: Writes Host configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostList'
+      responses:
+        "200":
+          description: Changes applied.
+  /!dhost.b:
+    get:
+      operationId: getDhost
+      tags:
+        - list
+      summary: GET /!dhost.b - Dhost
+      description: 'Backs tab(s): Hosts. Device suggests polling every 2000ms. Read-only endpoint.'
+      responses:
+        "200":
+          description: Dhost data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DhostList'
+  /!igmp.b:
+    get:
+      operationId: getIgmp
+      tags:
+        - list
+      summary: GET /!igmp.b - Igmp
+      description: 'Backs tab(s): IGMP. Device suggests polling every 5000ms. Read-only endpoint.'
+      responses:
+        "200":
+          description: Igmp data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IgmpList'
+  /snmp.b:
+    get:
+      operationId: getSnmp
+      tags:
+        - object
+      summary: GET /snmp.b - Snmp
+      description: 'Backs tab(s): SNMP.'
+      responses:
+        "200":
+          description: Snmp data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpPage'
+    post:
+      operationId: putSnmp
+      tags:
+        - object
+      summary: POST /snmp.b - update Snmp
+      description: Writes Snmp configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnmpPage'
+      responses:
+        "200":
+          description: Changes applied.
+  /acl.b:
+    get:
+      operationId: getAcl
+      tags:
+        - list
+      summary: GET /acl.b - Acl
+      description: 'Backs tab(s): ACL. Max 32 entries.'
+      responses:
+        "200":
+          description: Acl data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AclList'
+    post:
+      operationId: putAcl
+      tags:
+        - list
+      summary: POST /acl.b - update Acl
+      description: Writes Acl configuration back to the device (full replace, not a partial diff - the device's own UI always re-sends every field). The device only accepts a plain HTTP POST with a proprietary text/plain body (not real JSON); this operation models a normal JSON request body for a readable Go API, and swoswire.Transport rewrites it into the device's actual wire encoding before sending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AclList'
+      responses:
+        "200":
+          description: Changes applied.
+  /!aclstats.b:
+    get:
+      operationId: getAclstats
+      tags:
+        - array
+      summary: GET /!aclstats.b - Aclstats
+      description: 'Backs tab(s): ACL Stats. Device suggests polling every 1000ms. Read-only endpoint.'
+      responses:
+        "200":
+          description: Aclstats data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AclstatsPage'
+components:
+  schemas:
+    LinkPage:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          description: Enabled. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: Enabled
+        i0a:
+          type: array
+          items:
+            type: string
+          minItems: 10
+          maxItems: 10
+          description: Name. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Name
+        i06:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'Link Status. Read-only combined 2-bit value (this key = low bit, "i15" = high bit). Values: 0=no link, 1=link on, 2=no link, 3=link paused.'
+          x-enum-varnames:
+            - NoLink
+            - LinkOn
+            - NoLink
+            - LinkPaused
+          x-go-name: LinkState
+        i02:
+          type: integer
+          format: int64
+          description: Auto Negotiation. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: AutoNegotiation
+        i08:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+              - 3
+              - 4
+              - 5
+              - 6
+            readOnly: true
+            x-enum-varnames:
+              - V10m
+              - V100m
+              - V1g
+              - V10g
+              - V200m
+              - V25g
+              - V5g
+          minItems: 10
+          maxItems: 10
+          description: 'Speed. Read-only. Values: 0=10M, 1=100M, 2=1G, 3=10G, 4=200M, 5=2.5G, 6=5G'
+          x-go-name: Speed
+        i05:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+              - 3
+              - 4
+              - 5
+              - 6
+            x-enum-varnames:
+              - V10m
+              - V100m
+              - V1g
+              - V10g
+              - V200m
+              - V25g
+              - V5g
+          minItems: 10
+          maxItems: 10
+          description: 'Speed. Values: 0=10M, 1=100M, 2=1G, 3=10G, 4=200M, 5=2.5G, 6=5G'
+          x-go-name: SpeedControl
+        i07:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'Full Duplex. Read-only single bit. Values: 0=no, 1=yes.'
+          x-go-name: Duplex
+        i03:
+          type: integer
+          format: int64
+          description: Full Duplex. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: DuplexControl
+        i16:
+          type: integer
+          format: int64
+          description: Flow Control Tx/Rx. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FlowControlTx
+        i12:
+          type: integer
+          format: int64
+          description: Flow Control Tx/Rx. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FlowControlRx
+        i13:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'Flow Control Tx/Rx. Read-only combined 2-bit value (this key = low bit, "i14" = high bit). Values: 0=off, 1=tx only, 2=rx only, 3=on.'
+          x-enum-varnames:
+            - Off
+            - TxOnly
+            - RxOnly
+            - On
+          x-go-name: FlowControlState
+        i0d:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 10
+          maxItems: 10
+          description: Hops
+          x-go-name: Hops
+          readOnly: true
+        i0e:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+            readOnly: true
+            x-enum-varnames:
+              - Field
+              - LinkOk
+              - NoLink
+          minItems: 10
+          maxItems: 10
+          description: 'Last Hop. Read-only. Values: 0=, 1=link ok, 2=no link'
+          x-go-name: LastHop
+        i0f:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 10
+          maxItems: 10
+          description: Length. unit "m"
+          x-go-name: Length
+          readOnly: true
+        i10:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 10
+          maxItems: 10
+          description: Fault At. unit "m"
+          x-go-name: FaultAt
+          readOnly: true
+        i11:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Cable Pairs. Read-only display value
+          x-go-name: CablePairs
+      x-go-name: LinkPage
+    SfpPage:
+      type: object
+      properties:
+        i01:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Vendor. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Vendor
+          readOnly: true
+        i02:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Part Number. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: PartNumber
+          readOnly: true
+        i03:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Revision. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Revision
+          readOnly: true
+        i04:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Serial. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Serial
+          readOnly: true
+        i05:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Date. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Date
+          readOnly: true
+        i06:
+          type: array
+          items:
+            type: string
+          minItems: 2
+          maxItems: 2
+          description: Type. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Type
+          readOnly: true
+        i08:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 2
+          maxItems: 2
+          description: 'Temperature. signed (16-bit two''s complement on the wire), unit "C" Sentinel/default value: -128.'
+          x-go-name: Temperature
+          readOnly: true
+        i09:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 2
+          maxItems: 2
+          description: Voltage. scale 1000, unit "V"
+          x-go-name: Voltage
+          readOnly: true
+        i0a:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 2
+          maxItems: 2
+          description: Tx Bias. unit "mA"
+          x-go-name: TxBias
+          readOnly: true
+        i0b:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 2
+          maxItems: 2
+          description: Tx Power. scale 10000, unit "dBm"
+          x-go-name: TxPower
+          readOnly: true
+        i0c:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 2
+          maxItems: 2
+          description: Rx Power. scale 10000, unit "dBm"
+          x-go-name: RxPower
+          readOnly: true
+      x-go-name: SfpPage
+    FwdPage:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          description: From Port1. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort1
+        i02:
+          type: integer
+          format: int64
+          description: From Port2. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort2
+        i03:
+          type: integer
+          format: int64
+          description: From Port3. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort3
+        i04:
+          type: integer
+          format: int64
+          description: From Port4. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort4
+        i05:
+          type: integer
+          format: int64
+          description: From Port5. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort5
+        i06:
+          type: integer
+          format: int64
+          description: From Port6. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort6
+        i07:
+          type: integer
+          format: int64
+          description: From Port7. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort7
+        i08:
+          type: integer
+          format: int64
+          description: From Port8. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort8
+        i09:
+          type: integer
+          format: int64
+          description: From Port9. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort9
+        i0a:
+          type: integer
+          format: int64
+          description: From Port10. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: FromPort10
+        i10:
+          type: integer
+          format: int64
+          description: 'Port Lock. (group: Port Lock). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: PortLock
+        i11:
+          type: integer
+          format: int64
+          description: 'Lock On First. (group: Port Lock). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: LockOnFirst
+        i12:
+          type: integer
+          format: int64
+          description: 'Mirror Ingress. (group: Port Mirroring). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: MirrorIngress
+        i13:
+          type: integer
+          format: int64
+          description: 'Mirror Egress. (group: Port Mirroring). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: MirrorEgress
+        i14:
+          type: integer
+          format: int64
+          description: 'Mirror To. (group: Port Mirroring). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: MirrorTo
+        i1a:
+          type: array
+          items:
+            type: integer
+            format: int64
+            maximum: 65535
+          minItems: 10
+          maxItems: 10
+          description: 'Storm Rate. (group: Port Mirroring). scale 0.00001, SI k/M/G formatted in the UI'
+          x-go-name: StormRate
+        i1b:
+          type: integer
+          format: int64
+          description: 'Limit Unknown Unicast. (group: Port Mirroring). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: LimitUnknownUnicast
+        i1c:
+          type: integer
+          format: int64
+          description: 'Flood Unknown Multicast. (group: Port Mirroring). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: FloodUnknownMulticast
+        i1d:
+          type: array
+          items:
+            type: integer
+            format: int64
+            maximum: 65535
+          minItems: 10
+          maxItems: 10
+          description: 'Ingress Rate. (group: Port Mirroring). scale 0.00001, SI k/M/G formatted in the UI'
+          x-go-name: IngressRate
+        i1e:
+          type: array
+          items:
+            type: integer
+            format: int64
+            maximum: 65535
+          minItems: 10
+          maxItems: 10
+          description: 'Egress Rate. (group: Port Mirroring). scale 0.00001, SI k/M/G formatted in the UI'
+          x-go-name: EgressRate
+        i15:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+            x-enum-varnames:
+              - Disabled
+              - Optional
+              - Strict
+          minItems: 10
+          maxItems: 10
+          description: 'VLAN Mode. (group: Ingress). Values: 0=disabled, 1=optional, 2=strict'
+          x-go-name: VlanMode
+        i17:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+            x-enum-varnames:
+              - Any
+              - OnlyTagged
+              - OnlyUntagged
+          minItems: 10
+          maxItems: 10
+          description: 'VLAN Receive. (group: Ingress). Values: 0=any, 1=only tagged, 2=only untagged'
+          x-go-name: VlanReceive
+        i18:
+          type: array
+          items:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4095
+          minItems: 10
+          maxItems: 10
+          description: 'Default VLAN ID. (group: Ingress)'
+          x-go-name: DefaultVlanId
+        i19:
+          type: integer
+          format: int64
+          description: 'Force VLAN ID. (group: Ingress). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: ForceVlanId
+      x-go-name: FwdPage
+    LacpPage:
+      type: object
+      properties:
+        i01:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+            x-enum-varnames:
+              - Passive
+              - Active
+              - Static
+          minItems: 10
+          maxItems: 10
+          description: 'Mode. Values: 0=passive, 1=active, 2=static'
+          x-go-name: Mode
+        i03:
+          type: array
+          items:
+            type: integer
+            format: int64
+            maximum: 15
+          minItems: 10
+          maxItems: 10
+          description: Group
+          x-go-name: Group
+        i02:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 10
+          maxItems: 10
+          description: Trunk
+          x-go-name: Trunk
+          readOnly: true
+        i04:
+          type: array
+          items:
+            type: string
+          minItems: 10
+          maxItems: 10
+          description: Partner. MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).
+          x-go-name: Partner
+          readOnly: true
+      x-go-name: LacpPage
+    SysPage:
+      type: object
+      properties:
+        i0e:
+          type: integer
+          format: int64
+          description: Bridge Priority (hex). hex-encoded
+          x-go-name: BridgePriorityHex
+        i2a:
+          type: integer
+          format: int64
+          description: Forward Reserved Multicast. Boolean flag (0/1).
+          x-go-name: ForwardReservedMulticast
+        i0f:
+          type: integer
+          format: int32
+          enum:
+            - 0
+            - 1
+          description: 'Port Cost Mode. Values: 0=short, 1=long'
+          x-enum-varnames:
+            - Short
+            - Long
+          x-go-name: PortCostMode
+        i10:
+          type: integer
+          format: int64
+          description: Root Bridge. hex-encoded
+          x-go-name: RootBridgeCost
+          readOnly: true
+        i11:
+          type: string
+          description: Root Bridge. MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).
+          x-go-name: RootBridgeMac
+          readOnly: true
+        i22:
+          type: integer
+          format: int64
+          description: CPU Temperature. signed (16-bit two's complement on the wire), unit "C"
+          x-go-name: CpuTemperature
+          readOnly: true
+        i0a:
+          type: integer
+          format: int32
+          enum:
+            - 0
+            - 1
+            - 2
+          description: 'Address Acquisition. Values: 0=DHCP with fallback, 1=static, 2=DHCP only'
+          x-enum-varnames:
+            - DhcpWithFallback
+            - Static
+            - DhcpOnly
+          x-go-name: AddressAcquisition
+        i09:
+          type: string
+          format: ipv4
+          description: Static IP Address. IPv4 address. Wire value's first dotted octet is the least significant byte (little-endian relative to the dotted-decimal octet order); the client transport (see swoswire) decodes it to dotted-decimal automatically.
+          x-go-name: StaticIpAddress
+        i05:
+          type: string
+          description: Identity. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Identity
+        i19:
+          type: string
+          format: ipv4
+          description: Allow From. IPv4 address. Wire value's first dotted octet is the least significant byte (little-endian relative to the dotted-decimal octet order); the client transport (see swoswire) decodes it to dotted-decimal automatically.
+          x-go-name: AllowFromAddress
+        i1a:
+          type: integer
+          format: int64
+          maximum: 32
+          description: Allow From
+          x-go-name: AllowFromPrefixLen
+        i12:
+          type: integer
+          format: int64
+          description: Allow From Ports. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: AllowFromPorts
+        i1b:
+          type: integer
+          format: int64
+          maximum: 4095
+          description: Allow From VLAN
+          x-go-name: AllowFromVlan
+        i17:
+          type: integer
+          format: int64
+          description: IGMP Snooping. Boolean flag (0/1).
+          x-go-name: IgmpSnooping
+        i29:
+          type: integer
+          format: int64
+          description: IGMP Querier. Boolean flag (0/1).
+          x-go-name: IgmpQuerier
+        i27:
+          type: integer
+          format: int64
+          description: IGMP Fast Leave. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: IgmpFastLeave
+        i28:
+          type: integer
+          format: int32
+          enum:
+            - 0
+            - 1
+          description: 'IGMP Version. Values: 0=v2, 1=v3'
+          x-enum-varnames:
+            - V2
+            - V3
+          x-go-name: IgmpVersion
+        i08:
+          type: integer
+          format: int64
+          description: Mikrotik Discovery Protocol. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: MikrotikDiscoveryProtocol
+        i04:
+          type: string
+          description: Serial Number. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: SerialNumber
+          readOnly: true
+        i03:
+          type: string
+          description: MAC Address. MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).
+          x-go-name: MacAddress
+          readOnly: true
+        i07:
+          type: string
+          description: Model. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Model
+          readOnly: true
+        i01:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Uptime. Uptime in seconds.
+          x-go-name: Uptime
+        i13:
+          type: integer
+          format: int64
+          description: 'Trusted Ports. (group: DHCP & PPPoE Snooping). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).'
+          x-go-name: TrustedPorts
+        i14:
+          type: integer
+          format: int64
+          description: 'Add Information Option. (group: DHCP & PPPoE Snooping). Boolean flag (0/1).'
+          x-go-name: AddInformationOption
+      x-go-name: SysPage
+    RstpPage:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          description: RSTP. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: Rstp
+        i05:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'Mode. Read-only single bit. Values: 0=STP, 1=RSTP.'
+          x-go-name: Mode
+        i02:
+          type: array
+          items:
+            type: integer
+            format: int32
+            enum:
+              - 0
+              - 1
+              - 2
+              - 3
+              - 4
+            readOnly: true
+            x-enum-varnames:
+              - Disabled
+              - Alternate
+              - Root
+              - Designated
+              - Backup
+          minItems: 10
+          maxItems: 10
+          description: 'Role. Read-only. Values: 0=disabled, 1=alternate, 2=root, 3=designated, 4=backup'
+          x-go-name: Role
+        i03:
+          type: array
+          items:
+            type: integer
+            format: int64
+          minItems: 10
+          maxItems: 10
+          description: Root Path Cost
+          x-go-name: RootPathCost
+          readOnly: true
+        i06:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'Type. Read-only combined 2-bit value (this key = low bit, "i07" = high bit). Values: 0=shared, 1=point-to-point, 2=edge, 3=edge.'
+          x-enum-varnames:
+            - Shared
+            - PointToPoint
+            - Edge
+            - Edge
+          x-go-name: Type
+        i08:
+          type: integer
+          format: int32
+          readOnly: true
+          description: 'State. Read-only combined 2-bit value (this key = low bit, "i09" = high bit). Values: 0=discarding, 1=learning, 2=forwarding, 3=forwarding.'
+          x-enum-varnames:
+            - Discarding
+            - Learning
+            - Forwarding
+            - Forwarding
+          x-go-name: State
+      x-go-name: RstpPage
+    StatsPage:
+      type: object
+      properties:
+        i21:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Rate. Read-only display value, scale 0.32, SI k/M/G formatted in the UI
+          x-go-name: RxRate
+          readOnly: true
+        i22:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Rate. Read-only display value, scale 0.32, SI k/M/G formatted in the UI
+          x-go-name: TxRate
+          readOnly: true
+        i25:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Packet Rate. Read-only display value, scale 2.56, SI k/M/G formatted in the UI
+          x-go-name: RxPacketRate
+          readOnly: true
+        i26:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Packet Rate. Read-only display value, scale 2.56, SI k/M/G formatted in the UI
+          x-go-name: TxPacketRate
+          readOnly: true
+        i01:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Bytes. Read-only display value
+          x-go-name: RxBytes
+          readOnly: true
+        i0f:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Bytes. Read-only display value
+          x-go-name: TxBytes
+          readOnly: true
+        i23:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Total Packets. Read-only display value
+          x-go-name: RxTotalPackets
+          readOnly: true
+        i24:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Total Packets. Read-only display value
+          x-go-name: TxTotalPackets
+          readOnly: true
+        i05:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Unicasts. Read-only display value
+          x-go-name: RxUnicasts
+          readOnly: true
+        i11:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Unicasts. Read-only display value
+          x-go-name: TxUnicasts
+          readOnly: true
+        i07:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Broadcasts. Read-only display value
+          x-go-name: RxBroadcasts
+          readOnly: true
+        i14:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Broadcasts. Read-only display value
+          x-go-name: TxBroadcasts
+          readOnly: true
+        i08:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Multicasts. Read-only display value
+          x-go-name: RxMulticasts
+          readOnly: true
+        i13:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Multicasts. Read-only display value
+          x-go-name: TxMulticasts
+          readOnly: true
+        i17:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Pauses. Read-only display value
+          x-go-name: RxPauses
+          readOnly: true
+        i1d:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Errors. Read-only display value
+          x-go-name: RxErrors
+          readOnly: true
+        i1e:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx FCS Errors. Read-only display value
+          x-go-name: RxFcsErrors
+          readOnly: true
+        i1c:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Jabber. Read-only display value
+          x-go-name: RxJabber
+          readOnly: true
+        i19:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Runts. Read-only display value
+          x-go-name: RxRunts
+          readOnly: true
+        i1a:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Fragments. Read-only display value
+          x-go-name: RxFragments
+          readOnly: true
+        i1b:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Rx Too Long. Read-only display value
+          x-go-name: RxTooLong
+          readOnly: true
+        i16:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Pauses. Read-only display value
+          x-go-name: TxPauses
+          readOnly: true
+        i04:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx FCS Errors. Read-only display value
+          x-go-name: TxFcsErrors
+          readOnly: true
+        i1f:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Collisions. Read-only display value
+          x-go-name: TxCollisions
+          readOnly: true
+        i15:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Single Collisions. Read-only display value
+          x-go-name: TxSingleCollisions
+          readOnly: true
+        i18:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Multiple Collisions. Read-only display value
+          x-go-name: TxMultipleCollisions
+          readOnly: true
+        i12:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Excessive Collisions. Read-only display value
+          x-go-name: TxExcessiveCollisions
+          readOnly: true
+        i20:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Late Collisions. Read-only display value
+          x-go-name: TxLateCollisions
+          readOnly: true
+        i06:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: Tx Deferred. Read-only display value
+          x-go-name: TxDeferred
+          readOnly: true
+        i09:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 64. Read-only display value
+          x-go-name: FramesUpTo64
+          readOnly: true
+        i0a:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 65-127. Read-only display value
+          x-go-name: Frames65To127
+          readOnly: true
+        i0b:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 128-255. Read-only display value
+          x-go-name: Frames128To255
+          readOnly: true
+        i0c:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 256-511. Read-only display value
+          x-go-name: Frames256To511
+          readOnly: true
+        i0d:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 512-1023. Read-only display value
+          x-go-name: Frames512To1023
+          readOnly: true
+        i0e:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 1024-max. Read-only display value
+          x-go-name: Frames1024Plus
+          readOnly: true
+      x-go-name: StatsPage
+    VlanItem:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4094
+          description: VLAN ID Must be unique across list entries.
+          x-go-name: VlanId
+        i03:
+          type: integer
+          format: int64
+          description: IGMP Snooping. Boolean flag (0/1).
+          x-go-name: IgmpSnooping
+        i02:
+          type: integer
+          format: int64
+          description: 'Members. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports). Sentinel/default value: 268435455.'
+          x-go-name: Members
+      x-go-name: VlanItem
+    VlanList:
+      type: array
+      items:
+        $ref: '#/components/schemas/VlanItem'
+      x-go-name: VlanList
+      maxItems: 250
+    HostItem:
+      type: object
+      properties:
+        i02:
+          type: integer
+          format: int32
+          description: Port. Enum whose labels are the device's live port names (not static).
+          x-go-name: Port
+        i01:
+          type: string
+          description: MAC. MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).
+          x-go-name: Mac
+      x-go-name: HostItem
+    HostList:
+      type: array
+      items:
+        $ref: '#/components/schemas/HostItem'
+      x-go-name: HostList
+      maxItems: 12
+    DhostItem:
+      type: object
+      properties:
+        i02:
+          type: integer
+          format: int32
+          description: Port. Enum whose labels are the device's live port names (not static).
+          x-go-name: Port
+          readOnly: true
+        i01:
+          type: string
+          description: 'MAC. MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF). Sentinel/default value: "x".'
+          x-go-name: Mac
+          readOnly: true
+      x-go-name: DhostItem
+    DhostList:
+      type: array
+      items:
+        $ref: '#/components/schemas/DhostItem'
+      x-go-name: DhostList
+    IgmpItem:
+      type: object
+      properties:
+        i01:
+          type: string
+          format: ipv4
+          description: Group Address. IPv4 address. Wire value's first dotted octet is the least significant byte (little-endian relative to the dotted-decimal octet order); the client transport (see swoswire) decodes it to dotted-decimal automatically.
+          x-go-name: GroupAddress
+          readOnly: true
+        i03:
+          type: integer
+          format: int64
+          description: VLAN
+          x-go-name: Vlan
+          readOnly: true
+        i02:
+          type: integer
+          format: int64
+          description: Member Ports. Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports).
+          x-go-name: MemberPorts
+          readOnly: true
+      x-go-name: IgmpItem
+    IgmpList:
+      type: array
+      items:
+        $ref: '#/components/schemas/IgmpItem'
+      x-go-name: IgmpList
+    SnmpPage:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          description: Enabled. Boolean flag (0/1).
+          x-go-name: Enabled
+        i02:
+          type: string
+          description: Community. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Community
+        i03:
+          type: string
+          description: Contact Info. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: ContactInfo
+        i04:
+          type: string
+          description: Location. String, hex-encoded ASCII bytes on the wire.
+          x-go-name: Location
+      x-go-name: SnmpPage
+    AclItem:
+      type: object
+      properties:
+        i01:
+          type: integer
+          format: int64
+          description: 'From. (group: match). Bit-packed integer, 1 bit per port (bit 0 = port 1, LSB first, 10 ports). Sentinel/default value: 1.'
+          x-go-name: From
+        i18:
+          type: integer
+          format: int32
+          enum:
+            - 0
+            - 1
+            - 2
+            - 3
+            - 4
+          description: 'Account as. (group: match). Values: 0=none, 1=#1, 2=#2, 3=#3, 4=#4'
+          x-enum-varnames:
+            - None
+            - V1
+            - V2
+            - V3
+            - V4
+          x-go-name: AccountAs
+        i02:
+          type: string
+          description: 'MAC Src. (group: match). MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).'
+          x-go-name: MacSrcAddress
+        i03:
+          type: string
+          description: 'MAC Src. (group: match). MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF). Sentinel/default value: "f".'
+          x-go-name: MacSrcMask
+        i04:
+          type: string
+          description: 'MAC Dst. (group: match). MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF).'
+          x-go-name: MacDstAddress
+        i05:
+          type: string
+          description: 'MAC Dst. (group: match). MAC address, hex-encoded on the wire (AA:BB:CC:DD:EE:FF). Sentinel/default value: "f".'
+          x-go-name: MacDstMask
+        i06:
+          type: integer
+          format: int64
+          description: 'Ethertype. (group: match). hex-encoded'
+          x-go-name: Ethertype
+        i07:
+          type: integer
+          format: int32
+          enum:
+            - 0
+            - 1
+            - 2
+          description: 'VLAN. (group: match). Values: 0=any, 1=present, 2=not present'
+          x-enum-varnames:
+            - Any
+            - Present
+            - NotPresent
+          x-go-name: Vlan
+        i08:
+          type: integer
+          format: int64
+          maximum: 4095
+          description: 'VLAN ID. (group: match)'
+          x-go-name: VlanId
+        i09:
+          type: integer
+          format: int64
+          maximum: 7
+          description: 'Priority. (group: match) Sentinel/default value: 8.'
+          x-go-name: Priority
+        i0a:
+          type: string
+          format: ipv4
+          description: 'IP Src. (group: match). IPv4 address. Wire value''s first dotted octet is the least significant byte (little-endian relative to the dotted-decimal octet order); the client transport (see swoswire) decodes it to dotted-decimal automatically.'
+          x-go-name: IpSrcAddress
+        i0b:
+          type: integer
+          format: int64
+          maximum: 32
+          description: 'IP Src. (group: match)'
+          x-go-name: IpSrcPrefixLen
+        i0c:
+          type: integer
+          format: int64
+          maximum: 65535
+          description: 'IP Src. (group: match)'
+          x-go-name: IpSrcPort
+        i0d:
+          type: string
+          format: ipv4
+          description: 'IP Dst. (group: match). IPv4 address. Wire value''s first dotted octet is the least significant byte (little-endian relative to the dotted-decimal octet order); the client transport (see swoswire) decodes it to dotted-decimal automatically.'
+          x-go-name: IpDstAddress
+        i0e:
+          type: integer
+          format: int64
+          maximum: 32
+          description: 'IP Dst. (group: match)'
+          x-go-name: IpDstPrefixLen
+        i0f:
+          type: integer
+          format: int64
+          maximum: 65535
+          description: 'IP Dst. (group: match)'
+          x-go-name: IpDstPort
+        i10:
+          type: integer
+          format: int64
+          maximum: 255
+          description: 'Protocol. (group: match)'
+          x-go-name: Protocol
+        i11:
+          type: integer
+          format: int64
+          maximum: 63
+          description: 'DSCP. (group: match) Sentinel/default value: 64.'
+          x-go-name: Dscp
+        i14:
+          type: integer
+          format: int32
+          description: 'Redirect To. (group: act). Enum whose labels are the device''s live port names (not static). Sentinel/default value: 10.'
+          x-go-name: RedirectTo
+        i13:
+          type: integer
+          format: int32
+          description: 'Mirror To. (group: act). Enum whose labels are the device''s live port names (not static). Sentinel/default value: 10.'
+          x-go-name: MirrorTo
+        i12:
+          type: integer
+          format: int64
+          description: 'i12. (group: act). Boolean flag (0/1).'
+          x-go-name: I12
+        i15:
+          type: integer
+          format: int64
+          maximum: 4095
+          description: 'Set VLAN ID. (group: act)'
+          x-go-name: SetVlanId
+        i16:
+          type: integer
+          format: int64
+          maximum: 7
+          description: 'Priority. (group: act) Sentinel/default value: 8.'
+          x-go-name: ActionPriority
+        i17:
+          type: integer
+          format: int64
+          maximum: 63
+          description: 'DSCP. (group: act) Sentinel/default value: 64.'
+          x-go-name: ActionDscp
+      x-go-name: AclItem
+    AclList:
+      type: array
+      items:
+        $ref: '#/components/schemas/AclItem'
+      x-go-name: AclList
+      maxItems: 32
+    AclstatsPage:
+      type: object
+      properties:
+        i01:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 'Counter #1. Read-only display value'
+          x-go-name: Counter1
+          readOnly: true
+        i02:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 'Counter #2. Read-only display value'
+          x-go-name: Counter2
+          readOnly: true
+        i03:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 'Counter #3. Read-only display value'
+          x-go-name: Counter3
+          readOnly: true
+        i04:
+          type: array
+          items:
+            type: integer
+            format: int64
+            readOnly: true
+          minItems: 10
+          maxItems: 10
+          description: 'Counter #4. Read-only display value'
+          x-go-name: Counter4
+          readOnly: true
+      x-go-name: AclstatsPage

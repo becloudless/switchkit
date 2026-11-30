@@ -1,0 +1,5 @@
+generate:
+  models: true
+  client: true
+output-options:
+  skip-fmt: false

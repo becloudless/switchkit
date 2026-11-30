@@ -1,0 +1,8 @@
+# Server side of the common API (client/openapi.yaml): what a board driver
+# implements. Models live in client/client.gen.go (same package), so they are
+# not generated again here.
+generate:
+  std-http-server: true
+  strict-server: true
+output-options:
+  skip-fmt: false

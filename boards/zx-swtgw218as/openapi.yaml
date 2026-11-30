@@ -1,0 +1,736 @@
+openapi: 3.0.3
+info:
+  title: ZX-SWTGW218AS web API (net-tor)
+  version: 0.2.0
+  description: |
+    API of the "Web Managed 2.5G Ethernet Switch" `ZX-SWTGW218AS` used as
+    `net-tor`: 8x 2.5G copper (Port 1-8) + 1x 10G SFP+ (Port 9), Realtek
+    based, firmware by HRUI (Shenzhen HongRui Optical Technology). Observed:
+    firmware V0.6 (Jul 18 2023), hardware V1.1. Same family as the switches
+    handled by the `brennoo/hrui` Terraform provider.
+
+    This firmware has NO JSON API. It is a classic CGI web UI (frameset with
+    `menu.cgi`, `panel.cgi`, `info.cgi`):
+      - reads are `GET /<page>.cgi[?page=<sub>]` returning an HTML page that
+        has to be scraped (tables, `<select>`, `<option selected>`);
+      - writes are `POST application/x-www-form-urlencoded` to the same
+        page, with a hidden `cmd` field naming the action. Multi-selects
+        (`portid`, `ports`, ...) are sent as repeated fields.
+    The responses are therefore modelled as `text/html` without a schema; a
+    generated client only gives the transport.
+
+    STATUS: all `GET` operations and `POST /login.cgi` were verified on the
+    live device (`x-verified: true`). Writes were exercised with no-op
+    re-applies of the current value, plus add/delete round trips of a dummy
+    VLAN and a dummy static MAC and a QoS queue weight change that was
+    reverted (see the description of each operation for what exactly was
+    run). Operations still `x-verified: false` were not executed: `/ip.cgi`,
+    `/user.cgi`, `/save.cgi` and the changes of `/port.cgi` and `/trunk.cgi`,
+    which could drop links or the management connection. Their fields come
+    from the device's HTML forms and the brennoo/hrui provider source.
+
+    Session: no server-issued session. The cookie `admin` must be the
+    lower-case hex MD5 of `username + password` (concatenated, no
+    separator); `POST /login.cgi` only validates it. Changing the password
+    (`/user.cgi`) therefore changes the cookie value. A missing or wrong
+    cookie does not give a 401: the server answers `200` with a body that
+    runs `window.top.location.replace("/login.cgi")`.
+
+    Writes apply to the running configuration. `/save.cgi` (`cmd=save`) is
+    linked from the menu and is how the provider persists changes.
+
+    Ports are named `Port 1` .. `Port 9`. Numeric `portid` / `ports` / `src`
+    values are 0-based (`Port 1` = 0, `Port 9` = 8); some pages (isolation,
+    storm control) use the port name as value instead. Port 9 is configured
+    through a second form on the same page, limited to what the SFP+ port
+    supports.
+servers:
+  - url: http://{host}
+    variables:
+      host:
+        default: 192.168.10.240
+security:
+  - adminCookie: []
+tags:
+  - name: auth
+  - name: system
+  - name: port
+  - name: vlan
+  - name: mac
+  - name: trunk
+  - name: loop
+  - name: qos
+  - name: forwarding
+paths:
+  /login.cgi:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Log in
+      description: |
+        `Response` is the lower-case hex MD5 of `username + password`; send
+        the same value as the `admin` cookie on all later requests. A failed
+        login returns the body redirecting to `/login.cgi`.
+      x-verified: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password, language, Response]
+              properties:
+                username: {type: string}
+                password: {type: string}
+                language: {type: string, enum: [EN], description: The UI also offers a Chinese variant.}
+                Response: {type: string, pattern: '^[0-9a-f]{32}$'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /info.cgi:
+    get:
+      operationId: getSystemInfo
+      tags: [system]
+      summary: System information
+      description: |
+        Table of Device Type (`ZX-SWTGW218AS`), MAC Address, IP Address,
+        Netmask, Gateway, Firmware Version, Firmware Date, Hardware Version.
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /ip.cgi:
+    get:
+      operationId: getIpSettings
+      tags: [system]
+      summary: Management IP settings
+      description: Current values are the `value` of `input[name=ip|netmask|gateway]` and the `selected` option of `dhcp_state`.
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: setIpSettings
+      tags: [system]
+      summary: Change the management IP settings
+      description: DANGEROUS, the switch changes address and the connection is lost.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd, dhcp_state, ip, netmask, gateway]
+              properties:
+                cmd: {type: string, enum: [ip]}
+                dhcp_state: {type: string, enum: ['0', '1'], description: '0 disable, 1 enable.'}
+                ip: {type: string}
+                netmask: {type: string}
+                gateway: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /user.cgi:
+    get:
+      operationId: getUserAccount
+      tags: [system]
+      summary: User account page
+      description: The only account is the one in `input[name=mname]` (`admin`).
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: setUserAccount
+      tags: [system]
+      summary: Change the account name and password
+      description: Changes the value expected in the `admin` cookie.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd, mname, mpass, mpass2]
+              properties:
+                cmd: {type: string, enum: [passwd]}
+                mname: {type: string, maxLength: 16}
+                mpass: {type: string, maxLength: 64}
+                mpass2: {type: string, maxLength: 64, description: Must equal `mpass`.}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /save.cgi:
+    post:
+      operationId: saveConfig
+      tags: [system]
+      summary: Persist the running configuration
+      description: |
+        Used by the provider with body `cmd=save`. Other firmwares use
+        `/savecfg.cgi`. A body containing `Error saving configuration`
+        means failure.
+      x-verified: false
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd]
+              properties:
+                cmd: {type: string, enum: [save]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /port.cgi:
+    get:
+      operationId: getPorts
+      tags: [port]
+      summary: Port settings and state
+      description: |
+        Last table = status: per port the state (`Enable`/`Disable`),
+        configured and actual speed/duplex (`Auto`, `2500Full`, `10GFull`,
+        ...) and configured and actual flow control. Two forms: Port 1-8
+        (`portid` 0-7) and Port 9 (`portid` 8).
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [stats, isolation, mirroring, bw_ctrl]
+          description: |
+            `stats` = packet counters (state, link status, TxGood/TxBad/
+            RxGood/RxBad per port), `isolation`, `mirroring`, `bw_ctrl` =
+            bandwidth control. Omitted = port settings.
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postPort
+      tags: [port]
+      summary: Configure ports, isolation, mirroring or bandwidth control
+      description: |
+        The action is the hidden `cmd`; see `PortForm`.
+          - no `page`, `cmd=port`: port state, speed/duplex, flow control;
+          - `page=isolation`, `cmd=portisolation`;
+          - `page=mirroring`, `cmd=mirror` to set it;
+          - `page=delete_mirror`, `cmd=del_mirror` to remove it;
+          - `page=bwctrl` (sic, the GET page is `bw_ctrl`),
+            `cmd=bandwidthcontrol`.
+        Port 1-8 and Port 9 are separate forms with different allowed
+        speed/rate values.
+      x-verified: false
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [isolation, mirroring, delete_mirror, bwctrl]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/PortForm'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /vlan.cgi:
+    get:
+      operationId: getVlan
+      tags: [vlan]
+      summary: VLAN pages
+      description: |
+        `page=static`: add form plus a table (VLAN, Name, Member / Tagged /
+        Untagged ports as ranges like `1-8`, delete checkbox
+        `remove_<vid>`; VLAN 1 cannot be deleted). `page=port_based`: table
+        of PVID and Accepted Frame Type per port.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [static, port_based]
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postVlan
+      tags: [vlan]
+      summary: Add/modify/delete a VLAN or set a port PVID
+      description: |
+        - `page=static`: add or modify a VLAN with `vid`, `name` and one
+          `vlanPort_<portid>` per port (`0` untagged, `1` tagged, `2` not a
+          member). The "Add / Modify" button submits through JavaScript.
+        - `page=getRmvVlanEntry`: delete the VLANs whose `remove_<vid>=on`
+          is sent.
+        - `page=port_based`: set `pvid` and `vlan_accept_frame_type` for the
+          selected `ports`.
+        There is no hidden `cmd` on these forms.
+
+        Verified on the device: add (VLAN 4000, member Port 9 tagged),
+        modify (VLAN 90 re-applied unchanged), delete via
+        `remove_4000=on`, and `port_based` with the current PVID.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [static, getRmvVlanEntry, port_based]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/VlanForm'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /mac.cgi:
+    get:
+      operationId: getMac
+      tags: [mac]
+      summary: MAC address pages
+      description: '`page=fwd_tbl` = dynamic forwarding table (with a "Clear Dynamic Entries" button), `page=static` = static entries.'
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [fwd_tbl, static]
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postMac
+      tags: [mac]
+      summary: Add/delete static MAC entries or clear the dynamic table
+      description: |
+        - `page=static`, `cmd=macstatic`: add `mac` (`aa:bb:cc:dd:ee:ff`),
+          `vlan` and `src` (0-based port ID);
+        - `page=staticdel`, `cmd=macstatictbl`: delete the selected entries
+          (repeated `del`, value is the row checkbox value);
+        - `page=fwd_tbl`, `cmd=mactblclr`: clear dynamic entries.
+
+        Verified on the device: add and delete. The delete checkbox value
+        is `<mac>_<vlan>`, e.g. `02:00:00:00:00:99_90`. `mactblclr` was
+        not run (it would flush the live table).
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [static, staticdel, fwd_tbl]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd]
+              properties:
+                cmd: {type: string, enum: [macstatic, macstatictbl, mactblclr]}
+                mac: {type: string}
+                vlan: {type: integer}
+                src: {type: integer, description: 0-based port ID.}
+                del:
+                  type: array
+                  items: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /mac_constraint.cgi:
+    get:
+      operationId: getMacConstraint
+      tags: [mac]
+      summary: Per-port MAC learning limit
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: setMacConstraint
+      tags: [mac]
+      summary: Set the MAC limit of ports
+      description: 'Verified on the device with `state=0` (unchanged value); the enabled form with `limit` was not run.'
+      x-verified: true
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd, portid, state]
+              properties:
+                cmd: {type: string, enum: [mac_constraint]}
+                portid:
+                  type: array
+                  items: {type: integer}
+                state: {type: string, enum: ['0', '1'], description: '1 = limit enabled.'}
+                limit: {type: string, description: 'Entry limit; "Unlimited" while disabled.'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /trunk.cgi:
+    get:
+      operationId: getTrunk
+      tags: [trunk]
+      summary: Link aggregation groups
+      description: 'Two groups are available (`id` 1 and 2). Existing groups are listed in the table of the `group_remove` form (empty on the device when probed).'
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [group]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postTrunk
+      tags: [trunk]
+      summary: Create/modify or delete a link aggregation group
+      description: |
+        `page=group`, `cmd=trunk`: `id` and the member `ports` (repeated,
+        0-based). `page=group_remove`, `cmd=group_remove`: delete groups; the
+        selection checkboxes were not visible with no group configured, the
+        provider sends `id`.
+      x-verified: false
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [group, group_remove]}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd, id]
+              properties:
+                cmd: {type: string, enum: [trunk, group_remove]}
+                id: {type: integer, enum: [1, 2]}
+                trunk_type: {type: integer, description: 'Sent by the provider; not a field of the form of this firmware.'}
+                ports:
+                  type: array
+                  items: {type: integer}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /loop.cgi:
+    get:
+      operationId: getLoop
+      tags: [loop]
+      summary: Loop protection / spanning tree
+      description: |
+        No `page`: the mode selector. `page=stp_global`: version, priority,
+        timers and the root bridge info. `page=stp_port`: table of state,
+        role, path cost, priority, P2P and edge (configured and actual) per
+        port.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: {type: string, enum: [stp_global, stp_port]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postLoop
+      tags: [loop]
+      summary: Configure loop protection or spanning tree
+      description: |
+        - no `page`, `cmd=loop`: `func_type` (`0` Off, `1` Loop Detection,
+          `2` Loop Prevention, `3` Spanning Tree), `interval_time`,
+          `recover_time` in seconds;
+        - `page=stp_global`, `cmd=stp`: `version` (`0` STP, `1` RSTP),
+          `priority` (multiples of 4096), `maxage`, `hello`, `delay`;
+        - `page=stp_port`, `cmd=stp_port`: `portid` (multi), `cost`,
+          `priority` (multiples of 16), `p2p` (`false`/`true`/`auto`), `edge`
+          (`false`/`true`).
+        The provider notes that the global STP update can fail to return.
+
+        Verified on the device: `cmd=loop` (Off, unchanged) and
+        `cmd=stp` with the current values (it returned normally). `stp_port`
+        was not run.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: {type: string, enum: [stp_global, stp_port]}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/LoopForm'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /eee.cgi:
+    get:
+      operationId: getEee
+      tags: [port]
+      summary: Energy Efficient Ethernet
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: setEee
+      tags: [port]
+      summary: Enable or disable EEE
+      description: 'Note the form sends `cmd=loop` (copy/paste in the firmware). Verified on the device with the current value (0).'
+      x-verified: true
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd, func_type]
+              properties:
+                cmd: {type: string, enum: [loop]}
+                func_type: {type: string, enum: ['0', '1'], description: '0 disable, 1 enable.'}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /fwd.cgi:
+    get:
+      operationId: getForwarding
+      tags: [forwarding]
+      summary: Jumbo frame and storm control pages
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [jumboframe, storm_ctrl]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postForwarding
+      tags: [forwarding]
+      summary: Set the jumbo frame size or storm control
+      description: |
+        - `page=jumboframe`, `cmd=jumboframe`: `jumboframe` = `0` 1522,
+          `1` 1536, `2` 1552, `3` 16383 bytes (currently 16383);
+        - `page=storm_ctrl`, `cmd=storm`: `storm_filter` (`3` Broadcast, `2`
+          Known Multicast, `0` Unknown Unicast, `1` Unknown Multicast),
+          `portid` (port NAMES, repeated), `action` (`0` Off, `1` On), `rate`
+          in kbps (1-2500000 on Port 1-8, 1-10000000 on Port 9).
+
+        Verified on the device: `jumboframe` re-applied with the current
+        value. `storm` was not run.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [jumboframe, storm_ctrl]}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd]
+              properties:
+                cmd: {type: string, enum: [jumboframe, storm]}
+                jumboframe: {type: string, enum: ['0', '1', '2', '3']}
+                storm_filter: {type: string, enum: ['0', '1', '2', '3']}
+                portid:
+                  type: array
+                  items: {type: string}
+                action: {type: string, enum: ['0', '1']}
+                rate: {type: integer}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /qos.cgi:
+    get:
+      operationId: getQos
+      tags: [qos]
+      summary: QoS pages
+      description: '`page=pkt_sch` = queue weights (8 queues, all strict priority by default), `page=port_pri` = port to queue mapping.'
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [pkt_sch, port_pri]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: postQos
+      tags: [qos]
+      summary: Set queue weights or port priority
+      description: |
+        - `page=que_weight` (sic), `cmd=qweight`: `queueid` (0-7, repeated),
+          `weight` (`0` strict priority, `1`-`15`);
+        - `page=port_pri`, `cmd=portprio`: `portid` (repeated), `port_priority`
+          (`0`-`7` = queue 1-8).
+
+        Verified on the device: `que_weight` (queue 8 set to 1, then back to
+        strict priority) and `port_pri` with the current value.
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [que_weight, port_pri]}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cmd]
+              properties:
+                cmd: {type: string, enum: [qweight, portprio]}
+                queueid:
+                  type: array
+                  items: {type: integer}
+                weight: {type: integer, minimum: 0, maximum: 15}
+                portid:
+                  type: array
+                  items: {type: integer}
+                port_priority: {type: integer, minimum: 0, maximum: 7}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /igmp.cgi:
+    get:
+      operationId: getIgmp
+      tags: [forwarding]
+      summary: IGMP snooping setting and entry dump
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [dump]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+    post:
+      operationId: setIgmp
+      tags: [forwarding]
+      summary: Enable or disable IGMP snooping
+      description: Form `page=enable_igmp`, checkbox `enable_igmp` (sent as `on` when enabled, absent when disabled). Verified on the device with an empty body (disabled, unchanged).
+      x-verified: true
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: {type: string, enum: [enable_igmp]}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                enable_igmp: {type: string, enum: [on]}
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+  /menu.cgi:
+    get:
+      operationId: getMenu
+      tags: [system]
+      summary: Menu of the web UI
+      description: |
+        Also links pages NOT described here because they are destructive or
+        binary and were deliberately not called: `reboot.cgi`, `reset.cgi`
+        (factory reset), `logout.cgi`, `config_back.cgi` (config backup),
+        `fwug.cgi` (firmware upgrade) and `hidden.cgi`.
+      x-verified: true
+      responses:
+        '200': {$ref: '#/components/responses/Html'}
+components:
+  securitySchemes:
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: admin
+      description: Lower-case hex MD5 of `username + password`.
+  responses:
+    Html:
+      description: HTML page, to be scraped. Not described by a schema.
+      content:
+        text/html:
+          schema: {type: string}
+  schemas:
+    PortForm:
+      type: object
+      required: [cmd]
+      description: |
+        Fields by action:
+          - `cmd=port`: `portid` (repeated, 0-7 for the Port 1-8 form, 8 for
+            Port 9), `state`, `speed_duplex`, `flow`;
+          - `cmd=portisolation`: `port` (repeated, names) and `isolationlist`
+            (repeated, names);
+          - `cmd=mirror`: `mirror_direction`, `mirroring_port` (destination,
+            0-based ID), `mirrored_port` (source, name);
+          - `cmd=del_mirror`: nothing else;
+          - `cmd=bandwidthcontrol`: `portid` (repeated), `type`, `state`,
+            `rate` (kbit/s, multiple of 16; max 2500000 on Port 1-8,
+            10000000 on Port 9).
+      properties:
+        cmd:
+          type: string
+          enum: [port, portisolation, mirror, del_mirror, bandwidthcontrol]
+        portid:
+          type: array
+          items: {type: integer}
+        state:
+          type: string
+          enum: ['0', '1']
+          description: '1 = enable. For bandwidth control, 1 = limit enabled.'
+        speed_duplex:
+          type: string
+          description: |
+            Port 1-8: `0` Auto, `1` 10M/Half, `2` 10M/Full, `3` 100M/Half,
+            `4` 100M/Full, `5` 1000M/Full, `6` 2500M/Full. Port 9: `0` Auto,
+            `4` 100M/Full, `5` 1000M/Full, `6` 2500M/Full, `7` 10G/Full.
+        flow: {type: string, enum: ['0', '1'], description: '0 Off, 1 On.'}
+        port:
+          type: array
+          items: {type: string}
+          description: 'Port names, e.g. `Port 1`.'
+        isolationlist:
+          type: array
+          items: {type: string}
+          description: Port names the selected ports can still talk to.
+        mirror_direction: {type: string, enum: ['1', '2', '3'], description: '1 Rx, 2 Tx, 3 Both.'}
+        mirroring_port: {type: integer, description: Destination port (0-based).}
+        mirrored_port: {type: string, description: 'Source port name.'}
+        type: {type: string, enum: ['0', '1'], description: '0 Ingress, 1 Egress.'}
+        rate: {type: integer}
+    VlanForm:
+      type: object
+      description: |
+        `page=static`: `vid`, `name`, `vlanPort_0`..`vlanPort_8`.
+        `page=getRmvVlanEntry`: `remove_<vid>=on` for each VLAN to delete.
+        `page=port_based`: `ports` (repeated, 0-based), `pvid`,
+        `vlan_accept_frame_type`.
+      properties:
+        vid: {type: integer, minimum: 1, maximum: 4094}
+        name: {type: string, maxLength: 16}
+        ports:
+          type: array
+          items: {type: integer}
+        pvid: {type: integer}
+        vlan_accept_frame_type: {type: string, enum: ['0', '1', '2'], description: '0 All, 1 Tag-only, 2 Untag-only.'}
+      additionalProperties:
+        type: string
+        description: '`vlanPort_<portid>` = 0 untagged / 1 tagged / 2 not member; `remove_<vid>` = on.'
+    LoopForm:
+      type: object
+      required: [cmd]
+      properties:
+        cmd: {type: string, enum: [loop, stp, stp_port]}
+        func_type: {type: string, enum: ['0', '1', '2', '3']}
+        interval_time: {type: integer}
+        recover_time: {type: integer}
+        version: {type: string, enum: ['0', '1']}
+        priority: {type: integer}
+        maxage: {type: integer, minimum: 6, maximum: 40}
+        hello: {type: integer, minimum: 1, maximum: 10}
+        delay: {type: integer, minimum: 4, maximum: 30}
+        portid:
+          type: array
+          items: {type: integer}
+        cost: {type: integer}
+        p2p: {type: string, enum: ['false', 'true', 'auto']}
+        edge: {type: string, enum: ['false', 'true']}
