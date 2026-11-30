@@ -44,7 +44,9 @@ Exporter: `switchkit-exporter -config switchkit-exporter.yaml` (see
 a family is collected only when the switch lists its feature, and a value the
 switch does not report is not exported. `switchkit_up` and
 `switchkit_collector_success` tell what could be read. Docker:
-`docker build -f prometheus-exporter/Dockerfile .`.
+`docker build -f prometheus-exporter/Dockerfile .`. Grafana dashboard:
+[switchkit-dashboard.json](prometheus-exporter/grafana/switchkit-dashboard.json)
+(variable `target`; a test checks it only queries metrics the exporter defines).
 
 ## Driver coverage
 
