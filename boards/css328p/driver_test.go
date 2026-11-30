@@ -43,6 +43,7 @@ type fixture struct {
 	fwd   *css328p.FwdPage
 	vlans *css328p.VlanList
 	poe   *css328p.PoePage
+	sys   *css328p.SysPage
 	c     *client.ClientWithResponses
 }
 
@@ -66,7 +67,8 @@ func newFixture(t *testing.T) *fixture {
 			"pwr": repeat(0, 24), "volt": repeat(0, 24), "curr": repeat(0, 24), "ldpw": repeat(0, 24), "lldp": 0,
 		}),
 	}
-	sys := decode[css328p.SysPage](t, map[string]any{"brd": "CSS328P", "id": "tor", "mac": "AA:BB:CC:DD:EE:FF"})
+	sys := decode[css328p.SysPage](t, map[string]any{"brd": "CSS328P", "id": "tor", "mac": "AA:BB:CC:DD:EE:FF", "ip": "192.168.10.240", "iptp": 1, "avln": 0, "alla": "0.0.0.0", "allm": 0})
+	f.sys = sys
 	d := mikrotik.New(css328p.Spec, mikrotik.Pages{
 		Sys:  mikrotiktest.Page(sys),
 		Link: mikrotiktest.Page(f.link),
@@ -292,5 +294,41 @@ func TestIsolation(t *testing.T) {
 	}
 	if nf, _ := f.c.GetIsolationWithResponse(ctx, 29); nf.StatusCode() != http.StatusNotFound {
 		t.Fatalf("port 29: %d", nf.StatusCode())
+	}
+}
+
+func TestManagement(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	r, err := f.c.GetManagementWithResponse(ctx)
+	if err != nil || r.JSON200 == nil || *r.JSON200.Identity != "tor" || *r.JSON200.Address != "192.168.10.240" ||
+		*r.JSON200.Acquisition != client.ManagementAcquisitionStatic || *r.JSON200.AllowFrom.Vlan != 0 {
+		t.Fatalf("get: %v %s", err, r.Body)
+	}
+
+	p, err := f.c.PutManagementWithResponse(ctx, client.PutManagementJSONRequestBody{
+		Identity: ptr("net-poe"),
+		AllowFrom: &struct {
+			Address      *string `json:"address,omitempty"`
+			Ports        *[]int  `json:"ports,omitempty"`
+			PrefixLength *int    `json:"prefixLength,omitempty"`
+			Vlan         *int    `json:"vlan,omitempty"`
+		}{Vlan: ptr(10)},
+	})
+	if err != nil || p.JSON200 == nil || *p.JSON200.Identity != "net-poe" || *p.JSON200.AllowFrom.Vlan != 10 {
+		t.Fatalf("put: %d %s %v", p.StatusCode(), p.Body, err)
+	}
+	if *f.sys.Identity != "net-poe" || *f.sys.AllowFromVlan != 10 || *f.sys.StaticIpAddress != "192.168.10.240" || int64(*f.sys.AddressAcquisition) != 1 {
+		t.Fatalf("only the given fields change: %+v", f.sys)
+	}
+
+	for name, body := range map[string]client.Management{
+		"gateway": {Gateway: ptr("192.168.10.254")},
+		"dns":     {Dns: &[]string{"1.1.1.1"}},
+	} {
+		if bad, _ := f.c.PutManagementWithResponse(ctx, body); bad.StatusCode() != http.StatusUnprocessableEntity {
+			t.Fatalf("%s must be refused, got %d %s", name, bad.StatusCode(), bad.Body)
+		}
 	}
 }

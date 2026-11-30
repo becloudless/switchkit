@@ -25,6 +25,8 @@ type fakeDriver struct {
 	mu       sync.Mutex
 	patched  []client.PortConfig
 	vlans    []client.Vlan
+	isolated []client.Isolation
+	managed  []client.Management
 	saves    int
 	patchErr *driver.Error
 }

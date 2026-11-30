@@ -97,5 +97,6 @@ func (d *Driver) GetManagement(ctx context.Context, _ client.GetManagementReques
 	if s, ok := r.str("StaticIpAddress"); ok && s != "" {
 		m.Address = &s
 	}
+	m.AllowFrom = allowFromOf(r)
 	return client.GetManagement200JSONResponse(m), nil
 }

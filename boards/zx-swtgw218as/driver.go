@@ -159,9 +159,10 @@ func (d *Driver) info(ctx context.Context) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	doc.Find("table tr").Each(func(_ int, tr *goquery.Selection) {
-		tds := tr.Find("td")
-		if tds.Length() >= 2 {
-			out[strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(tds.Eq(0).Text()), ":"))] = strings.TrimSpace(tds.Eq(1).Text())
+		// The label is a th on the firmware, a td elsewhere: take the first two cells.
+		cells := tr.Find("th, td")
+		if cells.Length() >= 2 {
+			out[strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(cells.Eq(0).Text()), ":"))] = strings.TrimSpace(cells.Eq(1).Text())
 		}
 	})
 	return out, nil

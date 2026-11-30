@@ -45,9 +45,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/info.cgi":
-		fmt.Fprint(w, `<table><tr><td>Device Type:</td><td>ZX-SWTGW218AS</td></tr>
-<tr><td>MAC Address:</td><td>aa:bb:cc:dd:ee:ff</td></tr>
-<tr><td>Firmware Version:</td><td>V1.2</td></tr></table>`)
+		fmt.Fprint(w, `<table><tr><th>Device Type</th><td>ZX-SWTGW218AS</td></tr>
+<tr><th>MAC Address</th><td>aa:bb:cc:dd:ee:ff</td></tr>
+<tr><th>Firmware Version</th><td>V1.2</td></tr></table>`)
+	case "/ip.cgi":
+		fmt.Fprint(w, `<form><select name="dhcp_state"><option value="0" selected>Disable</option><option value="1">Enable</option></select><input name="ip" value="192.168.10.240"><input name="netmask" value="255.255.255.0"><input name="gateway" value="192.168.10.254"></form>`)
 	case "/port.cgi":
 		if r.URL.Query().Get("page") == "stats" {
 			fmt.Fprint(w, `<table><tr><td>Port</td><td>State</td><td>Link</td><td>TxGood</td><td>TxBad</td><td>RxGood</td><td>RxBad</td></tr>`)
@@ -260,5 +262,34 @@ func TestSaveConfig(t *testing.T) {
 	}
 	if !strings.HasPrefix(f.forms[0], "/save.cgi?") || !strings.Contains(f.forms[0], "cmd=save") {
 		t.Fatalf("form: %v", f.forms)
+	}
+}
+
+func TestManagement(t *testing.T) {
+	f := newFake()
+	c := dial(t, f)
+	ctx := context.Background()
+
+	r, err := c.GetManagementWithResponse(ctx)
+	if err != nil || r.JSON200 == nil || *r.JSON200.Address != "192.168.10.240" || *r.JSON200.Netmask != "255.255.255.0" ||
+		*r.JSON200.Gateway != "192.168.10.254" || *r.JSON200.Acquisition != client.ManagementAcquisitionStatic {
+		t.Fatalf("get: %v %s", err, r.Body)
+	}
+
+	gw := "192.168.10.1"
+	p, err := c.PutManagementWithResponse(ctx, client.PutManagementJSONRequestBody{Gateway: &gw})
+	if err != nil || p.JSON200 == nil {
+		t.Fatalf("put: %d %s %v", p.StatusCode(), p.Body, err)
+	}
+	last := f.forms[len(f.forms)-1]
+	for _, want := range []string{"/ip.cgi", "cmd=ip", "dhcp_state=0", "ip=192.168.10.240", "netmask=255.255.255.0", "gateway=192.168.10.1"} {
+		if !strings.Contains(last, want) {
+			t.Fatalf("the form must carry %q: %s", want, last)
+		}
+	}
+
+	name := "x"
+	if bad, _ := c.PutManagementWithResponse(ctx, client.PutManagementJSONRequestBody{Identity: &name}); bad.StatusCode() != http.StatusUnprocessableEntity {
+		t.Fatalf("identity must be refused, got %d %s", bad.StatusCode(), bad.Body)
 	}
 }

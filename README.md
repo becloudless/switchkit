@@ -34,8 +34,10 @@ caps, _ := c.GetCapabilitiesWithResponse(ctx) // what this switch can do
 ```
 
 Terraform resources: `switchkit_port`, `switchkit_vlan`, `switchkit_port_vlan`,
-`switchkit_poe`; data sources `switchkit_device`, `switchkit_capabilities`.
-What a board does not support is refused with the reason, never ignored.
+`switchkit_poe`, `switchkit_port_isolation`, `switchkit_management`; data sources
+`switchkit_device`, `switchkit_capabilities`. What a board does not support is
+refused with the reason, never ignored. Install the provider with
+`go install ./cmd/terraform-provider-switchkit` from `terraform-provider/`.
 
 Exporter: `switchkit-exporter -config switchkit-exporter.yaml` (see
 [the example](prometheus-exporter/switchkit-exporter.yaml)), port 9435.

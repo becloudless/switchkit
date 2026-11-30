@@ -184,6 +184,8 @@ func (p *switchkitProvider) Resources(context.Context) []func() resource.Resourc
 		NewPortVlanResource,
 		NewVlanResource,
 		NewPoeResource,
+		NewPortIsolationResource,
+		NewManagementResource,
 	}
 }
 
