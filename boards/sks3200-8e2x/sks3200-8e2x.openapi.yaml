@@ -1,0 +1,200 @@
+openapi: 3.0.3
+info:
+  title: SKS3200-8E2X web API
+  version: 0.1.0
+  description: |
+    Reverse-engineered JSON API of the SKS3200-8E2X web-managed switch
+    (8x 2.5G + 2x SFP+, Realtek-based, vendor firmware with a Bootstrap 5 /
+    axios web UI).
+
+    STATUS: skeleton. Only what is observable WITHOUT a login is verified:
+      - the login flow (`login.html`, static `js/*.js`)
+      - the endpoint names listed in `js/request.js`
+      - every endpoint answers `{"redirect": "<login url>"}` when
+        unauthenticated
+    Response/request schemas marked `x-status: unverified` still have to be
+    captured from an authenticated session (browser HAR or a logged-in
+    `curl`) and replaced by real schemas.
+
+    Conventions observed in the UI code:
+      - base URL is the host root, endpoints are relative (`axios` with no
+        baseURL) and mostly end in `.json`
+      - credentials are sent as MD5 hex digests, never in clear
+      - the UI is an axios app; `Content-Type` for writes is not yet known
+servers:
+  - url: http://{host}
+    variables:
+      host:
+        default: 192.168.10.12
+tags:
+  - name: auth
+  - name: system
+  - name: port
+  - name: l2
+  - name: i18n
+paths:
+  /authorize:
+    get:
+      operationId: authorize
+      tags: [auth]
+      summary: Log in
+      description: |
+        Source: `login.html`. The UI sends `loginusr=md5(username)` and
+        `loginpwd=md5(password)` as query parameters, then inspects the
+        response body:
+          - JSON object with `redirect` containing `login.html` -> failure
+          - string not containing `login.html` -> success, UI goes to
+            `setup.html?nav=1-1`
+        Session transport (cookie vs. token) is NOT yet verified.
+      parameters:
+        - name: loginusr
+          in: query
+          required: true
+          description: Lower-case hex MD5 of the username.
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{32}$'
+        - name: loginpwd
+          in: query
+          required: true
+          description: Lower-case hex MD5 of the password.
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{32}$'
+      responses:
+        '200':
+          description: Login result (see description).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redirect'
+  /system_reboot.json:
+    post:
+      operationId: rebootSystem
+      tags: [system]
+      summary: Reboot the switch
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /factory_reset.json:
+    post:
+      operationId: factoryReset
+      tags: [system]
+      summary: Reset the switch to factory defaults
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /firmware/upgrade:
+    post:
+      operationId: upgradeFirmware
+      tags: [system]
+      summary: Upload and flash a firmware image
+      description: Replaces the whole firmware image, including the web UI.
+      x-status: unverified
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /systemtime_settings.json:
+    get:
+      operationId: getSystemTime
+      tags: [system]
+      summary: System time settings
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /port_setting_load.json:
+    get:
+      operationId: getPortSettings
+      tags: [port]
+      summary: Per-port configuration (admin state, speed, flow control, ...)
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /port_statistics.json:
+    get:
+      operationId: getPortStatistics
+      tags: [port]
+      summary: Per-port traffic counters
+      description: Polled by the UI without the loading overlay.
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /port_loop_status.json:
+    get:
+      operationId: getPortLoopStatus
+      tags: [port]
+      summary: Per-port loop detection status
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /port_trunk_refresh.json:
+    get:
+      operationId: getPortTrunks
+      tags: [port]
+      summary: Link aggregation (trunk) state
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /eee_config.json:
+    post:
+      operationId: setEee
+      tags: [port]
+      summary: Energy-Efficient Ethernet configuration
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /stp.json:
+    get:
+      operationId: getStp
+      tags: [l2]
+      summary: Spanning tree state/configuration
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+  /language_info.json:
+    get:
+      operationId: getLanguage
+      tags: [i18n]
+      summary: Currently selected UI language
+      x-status: unverified
+      responses:
+        '200':
+          $ref: '#/components/responses/Unverified'
+components:
+  responses:
+    Unverified:
+      description: |
+        Schema not captured yet. Unauthenticated requests receive a
+        `Redirect` object instead of the payload.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+  schemas:
+    Redirect:
+      type: object
+      description: Returned by every endpoint when the session is missing or invalid.
+      properties:
+        redirect:
+          type: string
+          example: http://192.168.10.12:80/login.html
