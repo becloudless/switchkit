@@ -52,8 +52,8 @@ metric is a new common-API field or feature first, never a board condition.
   `client.gen.go` (generated), `driver.go` (the driver).
 - `boards/common/mikrotik/`: one driver shared by the six MikroTik SwOS
   boards; each board only provides a `Spec` and a generated `pages.gen.go`.
-- `terraform-provider/`, `prometheus-exporter/`: separate Go modules (`replace`
-  to the root module).
+- `terraform-provider/`, `prometheus-exporter/`: packages of the single root
+  Go module (one `go.mod`).
 
 ## Workflow
 
@@ -81,8 +81,7 @@ metric is a new common-API field or feature first, never a board condition.
 4. Blank import in `driver/all/all.go`.
 5. Board id in `boardIDs` of the guard tests of the provider and the exporter.
 6. Update the coverage table in `README.md`.
-7. `go build ./... && go vet ./... && go test ./...` in the root module and in
-   `terraform-provider/` and `prometheus-exporter/`.
+7. `go build ./... && go vet ./... && go test ./...` at the root.
 
 ## Conventions
 

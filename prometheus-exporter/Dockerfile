@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# The exporter module uses the switchkit module of the parent directory
-# (`replace ... => ../`), so build with the root of the repository as context:
+# The exporter is part of the root module of the repository, so build with the
+# root of the repository as context:
 #
 #   docker build -f prometheus-exporter/Dockerfile -t switchkit-exporter .
 #

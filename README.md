@@ -17,9 +17,11 @@ Prometheus exporter on top. Agents and contributors: read [AGENTS.md](AGENTS.md)
   transport, `digestauth`, `apitest`, `mikrotik` driver).
 - `boards/<mikrotik board>/`: also `engine.js` (from the firmware),
   `wire_kinds.gen.go`, `pages.gen.go` and a `test/` smoke-test program.
-- `terraform-provider/`: the Terraform provider (separate module). It talks to
-  switches only through the common API and has no board-specific code.
-- `prometheus-exporter/`: the Prometheus exporter (separate module), same rule.
+- `terraform-provider/`: the Terraform provider. It talks to switches only
+  through the common API and has no board-specific code.
+- `prometheus-exporter/`: the Prometheus exporter, same rule.
+
+The whole repository is one Go module (`go.mod` at the root).
 
 ## Using it
 
@@ -34,7 +36,7 @@ caps, _ := c.GetCapabilitiesWithResponse(ctx) // what this switch can do
 ```
 
 Terraform resources: `switchkit_port`, `switchkit_vlan`, `switchkit_port_vlan`,
-`switchkit_poe`, `switchkit_port_isolation`, `switchkit_management`; data sources
+`switchkit_poe`, `switchkit_port_isolation`, `switchkit_management`, `switchkit_lag`; data sources
 `switchkit_device`, `switchkit_capabilities`. What a board does not support is
 refused with the reason, never ignored. Install the provider with
 `go install ./cmd/terraform-provider-switchkit` from `terraform-provider/`.
@@ -64,8 +66,11 @@ Limits:
 
 - CSS106P: no VLANs, no port names, PoE is in the link page and not exposed.
 - MikroTik: tagging is membership only. CSS354: QSFP+ ports are not exposed.
-- SKS3200-8E2X: write paths were built from the UI source and a fake switch,
-  not verified on a real device.
+- SKS3200-8E2X: write paths were built from the UI source and a fake switch.
+  Verified on a real device (fw 2.0.0.4): reads, the password change. Not
+  verified: VLAN, port VLAN and LAG writes. LAG is static or `lacp-active`
+  (no passive LACP), 5 groups; the password is 15 characters at most; no
+  management put.
 - ZX-SWTGW218AS: the spec records what was verified on the device (fw V0.6);
   the driver is tested against a fake switch only, and the form field names of
   writes and `save.cgi` are not confirmed on the real device.
