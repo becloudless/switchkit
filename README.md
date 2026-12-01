@@ -112,8 +112,3 @@ The SKS3200-8E2X spec is hand-written from the device's own UI pages and real
 GET responses. Operations carry `x-verified: true|false`: `false` means the
 request shape comes from the UI source only and was not exercised on the
 device (reboot, factory reset, firmware, most writes).
-
-## Related
-
-`switchos-client` still holds the unified board-independent Go API
-(`switchos.Dial`, ...) built on top of the same MikroTik board clients.
