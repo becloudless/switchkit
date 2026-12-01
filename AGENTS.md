@@ -2,13 +2,16 @@
 
 switchkit is one board-independent API (`client/openapi.yaml`) with one driver
 per switch board behind it. Consumers (the Terraform provider, exporters, any
-program) talk to the common API only.
+program) talk to the common API only. The Terraform provider lives in its own
+repository, `becloudless/terraform-provider-switchkit` (the registries need a
+repository named after the provider), and consumes a released version of this
+module.
 
 ## The rule that must not be broken
 
 **Consumers never contain board-specific code.** This applies to
-`terraform-provider/`, `prometheus-exporter/` and to any other code that uses a
-switch through `client`/`driver`.
+`prometheus-exporter/`, to the Terraform provider and to any other code that
+uses a switch through `client`/`driver`.
 
 - Do not import `boards/*` (only `client`, `driver` and `driver/all`).
 - Do not write a board id, a vendor, a model or a firmware version in a
@@ -27,11 +30,11 @@ switch through `client`/`driver`.
 
 Board behaviour lives in the board's driver, nowhere else.
 
-`terraform-provider/internal/provider/guard_test.go` and
-`prometheus-exporter/internal/exporter/guard_test.go` enforce this (no `boards/`
-import, no board id in the sources). Do not weaken them. When you add a board,
-add its id to `boardIDs` in both; if a test fails, fix the consumer, not the
-test.
+`prometheus-exporter/internal/exporter/guard_test.go` and, in the repository
+`terraform-provider-switchkit`, `internal/provider/guard_test.go` enforce this
+(no `boards/` import, no board id in the sources). Do not weaken them. When you
+add a board, add its id to `boardIDs` in both; if a test fails, fix the
+consumer, not the test.
 
 The exporter collects a family of metrics only when the switch lists its feature
 in the capabilities, and exports only the fields the switch reports. A new
@@ -52,8 +55,8 @@ metric is a new common-API field or feature first, never a board condition.
   `client.gen.go` (generated), `driver.go` (the driver).
 - `boards/common/mikrotik/`: one driver shared by the six MikroTik SwOS
   boards; each board only provides a `Spec` and a generated `pages.gen.go`.
-- `terraform-provider/`, `prometheus-exporter/`: packages of the single root
-  Go module (one `go.mod`).
+- `prometheus-exporter/`: a package of the single root Go module (one
+  `go.mod`).
 
 ## Workflow
 
@@ -79,7 +82,8 @@ metric is a new common-API field or feature first, never a board condition.
 3. A test against a fake switch (see `boards/sks3200-8e2x`,
    `boards/zx-swtgw218as`).
 4. Blank import in `driver/all/all.go`.
-5. Board id in `boardIDs` of the guard tests of the provider and the exporter.
+5. Board id in `boardIDs` of the guard tests of the exporter and of the
+   provider (repository `terraform-provider-switchkit`).
 6. Update the coverage table in `README.md`.
 7. `go build ./... && go vet ./... && go test ./...` at the root.
 

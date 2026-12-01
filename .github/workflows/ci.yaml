@@ -92,13 +92,9 @@ jobs:
             os="${target%/*}"
             arch="${target#*/}"
             out="$(mktemp -d)"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags="-s -w -X main.version=${TAG#v}" \
-              -o "$out/terraform-provider-switchkit" ./terraform-provider/cmd/terraform-provider-switchkit
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" \
               -o "$out/switchkit-exporter" ./prometheus-exporter
-            tar -C "$out" -czf "dist/switchkit_${TAG}_${os}_${arch}.tar.gz" \
-              terraform-provider-switchkit switchkit-exporter
+            tar -C "$out" -czf "dist/switchkit-exporter_${TAG}_${os}_${arch}.tar.gz" switchkit-exporter
           done
           (cd dist && sha256sum ./*.tar.gz > checksums.txt)
 

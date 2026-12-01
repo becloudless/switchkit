@@ -17,9 +17,12 @@ Prometheus exporter on top. Agents and contributors: read [AGENTS.md](AGENTS.md)
   transport, `digestauth`, `apitest`, `mikrotik` driver).
 - `boards/<mikrotik board>/`: also `engine.js` (from the firmware),
   `wire_kinds.gen.go`, `pages.gen.go` and a `test/` smoke-test program.
-- `terraform-provider/`: the Terraform provider. It talks to switches only
+- `prometheus-exporter/`: the Prometheus exporter. It talks to switches only
   through the common API and has no board-specific code.
-- `prometheus-exporter/`: the Prometheus exporter, same rule.
+
+The Terraform provider is in
+[terraform-provider-switchkit](https://github.com/becloudless/terraform-provider-switchkit)
+(Terraform and OpenTofu registries: `becloudless/switchkit`), same rule.
 
 The whole repository is one Go module (`go.mod` at the root).
 
@@ -35,11 +38,10 @@ c, err := driver.Dial(ctx, driver.Config{Address: "http://192.168.10.12", Userna
 caps, _ := c.GetCapabilitiesWithResponse(ctx) // what this switch can do
 ```
 
-Terraform resources: `switchkit_port`, `switchkit_vlan`, `switchkit_port_vlan`,
-`switchkit_poe`, `switchkit_port_isolation`, `switchkit_management`, `switchkit_lag`; data sources
-`switchkit_device`, `switchkit_capabilities`. What a board does not support is
-refused with the reason, never ignored. Install the provider with
-`go install ./cmd/terraform-provider-switchkit` from `terraform-provider/`.
+Terraform and OpenTofu: the provider `becloudless/switchkit` (resources for
+ports, VLANs, PoE, LAG, ...) is in
+[terraform-provider-switchkit](https://github.com/becloudless/terraform-provider-switchkit).
+What a board does not support is refused with the reason, never ignored.
 
 Exporter: `switchkit-exporter -config switchkit-exporter.yaml` (see
 [the example](prometheus-exporter/switchkit-exporter.yaml)), port 9435.
