@@ -123,8 +123,10 @@ paths:
       summary: Change the management IPv4 settings
       description: |
         DANGEROUS: changing the address cuts the management connection.
-        Body is the serialized UI form; field names are assumed to match
-        `NetworkSettings` (not verified).
+        Body is the serialized UI form: `dhcp_enable` (0 or 1) and, for a static
+        address, `input_ip`, `input_netmask` and `input_gateway`, all strings.
+        The switch answers `{"alert_key":"alert_success"}`. Built from the UI
+        source, not verified; the driver sends the raw body.
       x-verified: false
       requestBody:
         required: true

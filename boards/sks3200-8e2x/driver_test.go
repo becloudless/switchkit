@@ -33,7 +33,16 @@ type fakeSwitch struct {
 	vlans    map[int]*vlan
 	saved    int
 	badWrite bool
+
+	pwd                        string // MD5 of the password
+	ip, netmask, gateway, dhcp string
+	ipWrites                   []map[string]string
+	trunk                      [11]trunkRow
+	prio                       int
+	trunkWrites                []map[string]any
 }
+
+type trunkRow struct{ typ, prio, timeout, group int }
 
 type vlan struct {
 	name   string
@@ -41,9 +50,10 @@ type vlan struct {
 }
 
 func newFakeSwitch() *fakeSwitch {
-	f := &fakeSwitch{sessions: map[string]bool{}, vlans: map[int]*vlan{1: {name: "default"}}}
+	f := &fakeSwitch{sessions: map[string]bool{}, vlans: map[int]*vlan{1: {name: "default"}}, pwd: "5f4dcc3b5aa765d61d8327deb882cf99", prio: 32768, ip: "192.168.31.240", netmask: "255.255.255.0", gateway: "192.168.31.254", dhcp: "0"}
 	for i := 1; i <= 10; i++ {
 		f.enabled[i], f.cfg[i], f.flow[i], f.pvid[i] = true, "Auto", "Off", 1
+		f.trunk[i] = trunkRow{prio: 128}
 		f.vlans[1].states[i] = 1
 	}
 	return f
@@ -54,7 +64,7 @@ func (f *fakeSwitch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 
 	if r.URL.Path == "/authorize" {
-		if r.URL.Query().Get("loginusr") != "21232f297a57a5a743894a0e4a801fc3" || r.URL.Query().Get("loginpwd") != "5f4dcc3b5aa765d61d8327deb882cf99" {
+		if r.URL.Query().Get("loginusr") != "21232f297a57a5a743894a0e4a801fc3" || r.URL.Query().Get("loginpwd") != f.pwd {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"redirect":"http://x:80/login.html"}`)
 			return
@@ -199,6 +209,74 @@ func (f *fakeSwitch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(map[string]any{"vlan_id": id, "vlan_name": v.name, "port_states": states})
 			fmt.Fprintf(w, "data: %s\n\n", b)
 		}
+	case "/port_trunk_cfg.json":
+		if r.Method == http.MethodPost {
+			var b map[string]any
+			if json.Unmarshal(body, &b) != nil {
+				http.Error(w, "Error 400: Bad Request", 400)
+				return
+			}
+			f.trunkWrites = append(f.trunkWrites, b)
+			num := func(k string) (int, bool) {
+				s, ok := b[k].(string) // the UI sends strings
+				if !ok {
+					return 0, false
+				}
+				var v int
+				fmt.Sscan(s, &v)
+				return v, true
+			}
+			if v, ok := num("system_priority"); ok {
+				f.prio = v
+			}
+			for i := 1; i <= 10; i++ {
+				typ, ok := num(fmt.Sprintf("portTypeId_%d", i))
+				if !ok {
+					http.Error(w, "Error 400: Bad Request", 400)
+					return
+				}
+				row := trunkRow{typ: typ, prio: f.trunk[i].prio, timeout: f.trunk[i].timeout}
+				if typ != 0 {
+					row.group, _ = num(fmt.Sprintf("Port_%d_grpInd", i))
+				}
+				if typ == 2 {
+					row.prio, _ = num(fmt.Sprintf("portPriorityId_%d", i))
+					row.timeout, _ = num(fmt.Sprintf("lacpTimeoutId_%d", i))
+				}
+				f.trunk[i] = row
+			}
+			return
+		}
+		out := map[string]any{"PortNum": 10, "system_priority": f.prio}
+		for i := 1; i <= 10; i++ {
+			r := f.trunk[i]
+			out[fmt.Sprintf("Port_%d", i)] = map[string]int{
+				fmt.Sprintf("portTypeId_%d", i): r.typ, fmt.Sprintf("portPriorityId_%d", i): r.prio,
+				fmt.Sprintf("lacpTimeoutId_%d", i): r.timeout, fmt.Sprintf("Port_%d_grpInd", i): r.group, fmt.Sprintf("Port_%d_state", i): 0,
+			}
+		}
+		json200(out)
+	case "/user_ac_cfg.json":
+		b2 := map[string]string{}
+		if json.Unmarshal(body, &b2) != nil || b2["usr"] != "21232f297a57a5a743894a0e4a801fc3" || b2["cur_pwd"] != f.pwd || b2["new_pwd"] == "" {
+			http.Error(w, "Error 400: Bad Request", 400)
+			return
+		}
+		f.pwd = b2["new_pwd"]
+	case "/network_settings.json":
+		json200(map[string]string{"ipAddress": f.ip, "netmask": f.netmask, "gateway": f.gateway, "dhcpEnabled": f.dhcp, "dnsServer": "8.8.8.8", "autoDnsEnabled": "1"})
+	case "/network_settings_ipv4.json":
+		b := map[string]string{}
+		if json.Unmarshal(body, &b) != nil || b["dhcp_enable"] == "" {
+			http.Error(w, "Error 400: Bad Request", 400)
+			return
+		}
+		f.ipWrites = append(f.ipWrites, b)
+		f.dhcp = b["dhcp_enable"]
+		if b["input_ip"] != "" {
+			f.ip, f.netmask, f.gateway = b["input_ip"], b["input_netmask"], b["input_gateway"]
+		}
+		json200(map[string]string{"alert_key": "alert_success"})
 	case "/save_all_configs.json":
 		f.saved++
 	default:
@@ -380,5 +458,147 @@ func TestPortVlan(t *testing.T) {
 	mode := client.VlanModeStrict
 	if m, _ := c.PatchPortVlanWithResponse(ctx, 4, client.PatchPortVlanJSONRequestBody{Mode: &mode}); m.StatusCode() != http.StatusUnprocessableEntity {
 		t.Fatalf("mode must be 422: %d", m.StatusCode())
+	}
+}
+
+func TestLags(t *testing.T) {
+	f := newFakeSwitch()
+	c := dial(t, f, "admin", "password")
+	ctx := context.Background()
+
+	caps, _ := c.GetCapabilitiesWithResponse(ctx)
+	if caps.JSON200.Limits.MaxLags == nil || *caps.JSON200.Limits.MaxLags != 5 {
+		t.Fatalf("the number of groups must be listed: %+v", caps.JSON200.Limits)
+	}
+	if l, _ := c.ListLagsWithResponse(ctx); l.JSON200 == nil || len(*l.JSON200) != 0 {
+		t.Fatalf("no group yet: %s", l.Body)
+	}
+
+	p, err := c.PutLagWithResponse(ctx, 1, client.PutLagJSONRequestBody{Id: 1, Mode: client.LagModeLacpActive, Members: []int{10, 9}})
+	if err != nil || p.JSON200 == nil || p.JSON200.Mode != client.LagModeLacpActive || len(p.JSON200.Members) != 2 || p.JSON200.Members[0] != 9 {
+		t.Fatalf("put: %d %s %v", p.StatusCode(), p.Body, err)
+	}
+	if f.trunk[9].typ != 2 || f.trunk[10].group != 1 || f.trunk[1].typ != 0 {
+		t.Fatalf("only the members are in the group: %+v", f.trunk)
+	}
+	w := f.trunkWrites[len(f.trunkWrites)-1]
+	if _, ok := w["lacpTimeoutId_1"]; ok {
+		t.Fatalf("a port that is not aggregated carries no LACP field: %v", w)
+	}
+	if w["system_priority"] != "32768" || w["Port_9_grpInd"] != "1" || w["portPriorityId_9"] != "128" {
+		t.Fatalf("the form is made of strings, like the UI sends: %v", w)
+	}
+
+	// Another group does not touch the first one; a port is in one group only.
+	if o, _ := c.PutLagWithResponse(ctx, 2, client.PutLagJSONRequestBody{Id: 2, Mode: client.LagModeStatic, Members: []int{1, 2}}); o.JSON200 == nil || o.JSON200.Mode != client.LagModeStatic {
+		t.Fatalf("second group: %s", o.Body)
+	}
+	if f.trunk[9].typ != 2 || f.trunk[1].typ != 1 {
+		t.Fatalf("groups must not disturb each other: %+v", f.trunk)
+	}
+	for name, body := range map[string]client.Lag{
+		"taken":   {Id: 3, Mode: client.LagModeStatic, Members: []int{9}},
+		"unknown": {Id: 3, Mode: client.LagModeStatic, Members: []int{11}},
+		"passive": {Id: 3, Mode: client.LagModeLacpPassive, Members: []int{3}},
+		"empty":   {Id: 3, Mode: client.LagModeStatic, Members: []int{}},
+	} {
+		if bad, _ := c.PutLagWithResponse(ctx, 3, body); bad.StatusCode() != http.StatusUnprocessableEntity {
+			t.Fatalf("%s must be refused, got %d %s", name, bad.StatusCode(), bad.Body)
+		}
+	}
+	if bad, _ := c.PutLagWithResponse(ctx, 6, client.Lag{Id: 6, Mode: client.LagModeStatic, Members: []int{3}}); bad.StatusCode() != http.StatusUnprocessableEntity {
+		t.Fatalf("group 6 does not exist: %d", bad.StatusCode())
+	}
+
+	if d, err := c.DeleteLagWithResponse(ctx, 1); err != nil || d.StatusCode() != http.StatusNoContent {
+		t.Fatalf("delete: %d %s %v", d.StatusCode(), d.Body, err)
+	}
+	if f.trunk[9].typ != 0 || f.trunk[10].typ != 0 || f.trunk[1].typ != 1 {
+		t.Fatalf("delete frees the members only: %+v", f.trunk)
+	}
+	if g, _ := c.GetLagWithResponse(ctx, 1); g.StatusCode() != http.StatusNotFound {
+		t.Fatalf("deleted group: %d", g.StatusCode())
+	}
+}
+
+func TestPasswordChange(t *testing.T) {
+	f := newFakeSwitch()
+	c := dial(t, f, "admin", "password")
+	ctx := context.Background()
+
+	if bad, _ := c.PutCredentialsWithResponse(ctx, client.PutCredentialsJSONRequestBody{Username: ptr("root"), Password: "x"}); bad.StatusCode() != http.StatusUnprocessableEntity {
+		t.Fatalf("the account name cannot change: %d %s", bad.StatusCode(), bad.Body)
+	}
+	if r, err := c.PutCredentialsWithResponse(ctx, client.PutCredentialsJSONRequestBody{Password: "s3cret"}); err != nil || r.StatusCode() != http.StatusNoContent {
+		t.Fatalf("change: %d %s %v", r.StatusCode(), r.Body, err)
+	}
+	// The session survives the change and a new login works with the new password.
+	f.forget = true
+	if d, err := c.GetDeviceWithResponse(ctx); err != nil || d.JSON200 == nil {
+		t.Fatalf("after the change: %v %s", err, d.Body)
+	}
+	if f.pwd == "5f4dcc3b5aa765d61d8327deb882cf99" {
+		t.Fatal("the password did not change")
+	}
+}
+
+// moveTransport sends every request to the fake switch, whatever the address:
+// the switch changes address and the test server does not.
+type moveTransport struct{ host string }
+
+func (m moveTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = "http", m.host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestManagementMovesTheSwitch(t *testing.T) {
+	f := newFakeSwitch()
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c, err := driver.Dial(context.Background(), driver.Config{
+		Address: "http://192.168.31.240", Username: "admin", Password: "password", Board: "sks3200-8e2x",
+		HTTPClient: &http.Client{Transport: moveTransport{host: strings.TrimPrefix(srv.URL, "http://")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	g, err := c.GetManagementWithResponse(ctx)
+	if err != nil || g.JSON200 == nil || *g.JSON200.Address != "192.168.31.240" || *g.JSON200.Acquisition != client.ManagementAcquisitionStatic {
+		t.Fatalf("read: %v %s", err, g.Body)
+	}
+
+	logins := f.logins
+	// Only the address and the gateway change: the netmask is kept.
+	p, err := c.PutManagementWithResponse(ctx, client.PutManagementJSONRequestBody{Address: ptr("192.168.10.221"), Gateway: ptr("192.168.10.254")})
+	if err != nil || p.JSON200 == nil || *p.JSON200.Address != "192.168.10.221" {
+		t.Fatalf("put: %d %s %v", p.StatusCode(), p.Body, err)
+	}
+	w := f.ipWrites[0]
+	if w["dhcp_enable"] != "0" || w["input_ip"] != "192.168.10.221" || w["input_netmask"] != "255.255.255.0" || w["input_gateway"] != "192.168.10.254" {
+		t.Fatalf("the form is made of strings, like the UI sends: %v", w)
+	}
+
+	// The session followed the switch: it logged in again and saves.
+	if s, err := c.SaveConfigWithResponse(ctx); err != nil || s.StatusCode() != http.StatusNoContent {
+		t.Fatalf("save after the move: %v %d", err, s.StatusCode())
+	}
+	if f.logins != logins+1 || f.saved != 1 {
+		t.Fatalf("the session must log in again at the new address: logins %d->%d saved %d", logins, f.logins, f.saved)
+	}
+
+	for name, body := range map[string]client.Management{
+		"identity": {Identity: ptr("x")},
+		"dns":      {Dns: &[]string{"1.1.1.1"}},
+		"fallback": {Acquisition: ptr(client.ManagementAcquisitionDhcpWithFallback)},
+	} {
+		if bad, _ := c.PutManagementWithResponse(ctx, body); bad.StatusCode() != http.StatusUnprocessableEntity {
+			t.Fatalf("%s must be refused, got %d %s", name, bad.StatusCode(), bad.Body)
+		}
+	}
+	if d, err := c.PutManagementWithResponse(ctx, client.Management{Acquisition: ptr(client.ManagementAcquisitionDhcp)}); err != nil || d.JSON200 == nil || f.dhcp != "1" || f.ipWrites[len(f.ipWrites)-1]["input_ip"] != "" {
+		t.Fatalf("dhcp sends no address: %d %s %v", d.StatusCode(), d.Body, err)
 	}
 }

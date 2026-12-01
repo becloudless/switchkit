@@ -27,6 +27,7 @@ type fakeDriver struct {
 	vlans    []client.Vlan
 	isolated []client.Isolation
 	managed  []client.Management
+	lags     []client.Lag
 	saves    int
 	patchErr *driver.Error
 }

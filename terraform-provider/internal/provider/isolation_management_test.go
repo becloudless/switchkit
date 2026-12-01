@@ -62,3 +62,31 @@ func TestManagementSendsOnlyWhatIsSet(t *testing.T) {
 		t.Fatalf("only identity and the VLAN must be sent: %+v", m)
 	}
 }
+
+func (f *fakeDriver) PutLag(_ context.Context, req client.PutLagRequestObject) (client.PutLagResponseObject, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lags = append(f.lags, *req.Body)
+	return client.PutLag200JSONResponse(*req.Body), nil
+}
+
+func TestLagSendsTheModeAndMembers(t *testing.T) {
+	f := &fakeDriver{caps: client.Capabilities{Board: "whatever", PortCount: 10, Persistence: client.ExplicitSave, Features: []client.Feature{client.FeatureLags, client.FeatureConfigSave}}}
+	resp, _ := create(t, NewLagResource(), newSwitch(t, f), lagModel{LagID: types.Int64Value(1), Mode: types.StringValue("lacp-active"), Members: int64Set(10, 9)})
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	l := f.lags[0]
+	if l.Id != 1 || l.Mode != client.LagModeLacpActive || len(l.Members) != 2 || l.Members[0] != 9 || l.Members[1] != 10 {
+		t.Fatalf("unexpected group: %+v", l)
+	}
+	if f.saves != 1 {
+		t.Fatalf("an explicit-save switch must be saved once, got %d", f.saves)
+	}
+
+	missing := &fakeDriver{caps: client.Capabilities{Board: "whatever", PortCount: 4, Persistence: client.Immediate, Features: []client.Feature{}}}
+	bad, _ := create(t, NewLagResource(), newSwitch(t, missing), lagModel{LagID: types.Int64Value(1), Mode: types.StringValue("static"), Members: int64Set(1, 2)})
+	if !bad.Diagnostics.HasError() {
+		t.Fatal("a switch without the lags feature must be refused")
+	}
+}

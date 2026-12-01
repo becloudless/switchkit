@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/becloudless/switchkit/client"
 	"github.com/becloudless/switchkit/driver"
@@ -51,6 +52,8 @@ type Driver struct {
 	driver.Unimplemented
 
 	c *ClientWithResponses
+	// sess is the web session, nil when the driver was built with New.
+	sess *session
 	// mu serialises the read-modify-write cycles of a port.
 	mu sync.Mutex
 }
@@ -65,13 +68,23 @@ func open(_ context.Context, cfg driver.Config) (*Driver, error) {
 	if cfg.HTTPClient != nil {
 		base = cfg.HTTPClient.Transport
 	}
+	if base == nil {
+		// The web server of the switch drops connections when it gets several
+		// at once or keeps one open: one fresh connection per request.
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.DisableKeepAlives = true
+		t.MaxConnsPerHost = 1
+		base = t
+	}
 	addr := strings.TrimSuffix(cfg.Address, "/")
-	hc := &http.Client{Transport: &session{base: base, baseURL: addr, user: md5hex(cfg.Username), pass: md5hex(cfg.Password)}}
-	c, err := NewClientWithResponses(addr, WithHTTPClient(hc))
+	s := &session{base: base, baseURL: addr, user: md5hex(cfg.Username), pass: md5hex(cfg.Password), gate: make(chan struct{}, 1)}
+	c, err := NewClientWithResponses(addr, WithHTTPClient(&http.Client{Transport: s}))
 	if err != nil {
 		return nil, err
 	}
-	return New(c), nil
+	d := New(c)
+	d.sess = s
+	return d, nil
 }
 
 func md5hex(s string) string {
@@ -89,6 +102,27 @@ type session struct {
 	user, pass string
 	mu         sync.Mutex
 	cookie     string
+	host       string // replaces the host of every request after the switch changed address
+	// gate lets one request at a time reach the switch, whatever the
+	// concurrency of the caller; nil means no limit.
+	gate chan struct{}
+}
+
+// requestTimeout bounds a request to the switch once it is its turn, so a
+// dropped connection fails instead of hanging the caller.
+const requestTimeout = 30 * time.Second
+
+// releaseOnClose frees the gate once the caller has read the answer.
+type releaseOnClose struct {
+	io.ReadCloser
+	once    sync.Once
+	release func()
+}
+
+func (r *releaseOnClose) Close() error {
+	err := r.ReadCloser.Close()
+	r.once.Do(r.release)
+	return err
 }
 
 func (s *session) transport() http.RoundTripper {
@@ -109,6 +143,9 @@ func (s *session) login(req *http.Request, stale string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.host != "" {
+		lr.URL.Host, lr.Host = s.host, s.host
+	}
 	resp, err := s.transport().RoundTrip(lr)
 	if err != nil {
 		return "", err
@@ -125,6 +162,28 @@ func (s *session) login(req *http.Request, stale string) (string, error) {
 }
 
 func (s *session) RoundTrip(req *http.Request) (*http.Response, error) {
+	if s.gate == nil {
+		return s.roundTrip(req)
+	}
+	select {
+	case s.gate <- struct{}{}:
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	}
+	// The clock starts once the request owns the switch, so a long queue does
+	// not count; it covers the login, the retry and the reading of the answer.
+	ctx, cancel := context.WithTimeout(req.Context(), requestTimeout)
+	release := func() { cancel(); <-s.gate }
+	resp, err := s.roundTrip(req.WithContext(ctx))
+	if err != nil {
+		release()
+		return nil, err
+	}
+	resp.Body = &releaseOnClose{ReadCloser: resp.Body, release: release}
+	return resp, nil
+}
+
+func (s *session) roundTrip(req *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	cookie := s.cookie
 	s.mu.Unlock()
@@ -159,6 +218,12 @@ func (s *session) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func (s *session) send(req *http.Request, cookie string) (*http.Response, error) {
 	r := req.Clone(req.Context())
+	s.mu.Lock()
+	host := s.host
+	s.mu.Unlock()
+	if host != "" {
+		r.URL.Host, r.Host = host, host
+	}
 	r.Header.Set("Cookie", cookie)
 	return s.transport().RoundTrip(r)
 }
@@ -233,9 +298,11 @@ func (d *Driver) GetCapabilities(context.Context, client.GetCapabilitiesRequestO
 		Board:       ID,
 		PortCount:   portCount,
 		Persistence: client.ExplicitSave,
-		Features:    []client.Feature{client.FeaturePortStats, client.FeaturePortVlans, client.FeatureConfigSave},
+		Features:    []client.Feature{client.FeaturePortStats, client.FeaturePortVlans, client.FeatureLags, client.FeatureCredentials, client.FeatureConfigSave},
 	}
 	caps.Limits.VlanTagging = &tagging
+	maxLags := maxLags
+	caps.Limits.MaxLags = &maxLags
 	return client.GetCapabilities200JSONResponse(caps), nil
 }
 
