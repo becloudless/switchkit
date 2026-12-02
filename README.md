@@ -78,6 +78,22 @@ Limits:
   writes and `save.cgi` are not confirmed on the real device.
 - Not in the drivers yet: PoE priority, combo ports, EEE, management put.
 
+## Commercial names
+
+The same hardware is often sold under several brands. The driver is named after
+the model printed by the firmware, which is the one to look for when a switch
+carries another brand.
+
+| Board         | Made by                        | Sold as                                                                   |
+| ------------- | ------------------------------ | ------------------------------------------------------------------------- |
+| CSS106P, CSS318G, CSS328P, CSS354, CSS610G, CSS610PI | MikroTik (Cloud Smart Switch) | MikroTik, same model names                                |
+| SKS3200-8E2X  | XikeStor                       | XikeStor SKS3200-8E2X (8x 2.5G + 2x 10G SFP+; the `-5E2X` and `-P` variants are not covered) |
+| ZX-SWTGW218AS | HRUI                           | Horaco ZX-SWTGW218AS and HC-SWTGW218AS, Sodola SL902-SWTGW218AS, HRUI HR902-SWTGW218AS (8x 2.5G + 10G SFP+) |
+
+Resellers may rebrand a model without changing its firmware, so a switch with
+another label but the same model name in its web UI should be detected. Not
+every label above was tested: only the boards of the driver coverage are.
+
 ## Boards
 
 
