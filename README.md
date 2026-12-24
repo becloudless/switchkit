@@ -56,13 +56,13 @@ switch does not report is not exported. `switchkit_up` and
 
 ## Driver coverage
 
-| Board             | Ports | VLANs | Port VLAN | PoE | Stats | Persistence | Tagging model |
-| ----------------- | ----- | ----- | --------- | --- | ----- | ----------- | ------------- |
-| CSS106P | yes | no | no | no | yes | immediate | - |
-| CSS318G / CSS610G | yes | yes | yes | no | yes | immediate | membership only |
-| CSS328P / CSS354 / CSS610PI | yes | yes | yes | yes | yes | immediate | membership only |
-| SKS3200-8E2X      | yes   | yes   | yes       | -   | yes   | explicit save | per VLAN    |
-| ZX-SWTGW218AS     | yes   | yes   | yes       | -   | yes   | explicit save | per VLAN    |
+| Board             | Ports | VLANs | Port VLAN | PoE | Stats | Health      | Persistence | Tagging model |
+| ----------------- | ----- | ----- | --------- | --- | ----- | ----------- | ------------- | --------------- |
+| CSS106P | yes | no | no | no | yes | temperature, input voltage | immediate | - |
+| CSS318G / CSS610G | yes | yes | yes | no | yes | temperature | immediate | membership only |
+| CSS328P / CSS354 / CSS610PI | yes | yes | yes | yes | yes | temperature, PSUs, fans or power | immediate | membership only |
+| SKS3200-8E2X      | yes   | yes   | yes       | -   | yes   | temperature | explicit save | per VLAN    |
+| ZX-SWTGW218AS     | yes   | yes   | yes       | -   | yes   | -           | explicit save | per VLAN    |
 
 Limits:
 

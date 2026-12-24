@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -298,7 +299,7 @@ func (d *Driver) GetCapabilities(context.Context, client.GetCapabilitiesRequestO
 		Board:       ID,
 		PortCount:   portCount,
 		Persistence: client.ExplicitSave,
-		Features:    []client.Feature{client.FeaturePortStats, client.FeaturePortVlans, client.FeatureLags, client.FeatureCredentials, client.FeatureConfigSave},
+		Features:    []client.Feature{client.FeatureHealth, client.FeaturePortStats, client.FeaturePortVlans, client.FeatureLags, client.FeatureCredentials, client.FeatureConfigSave},
 	}
 	caps.Limits.VlanTagging = &tagging
 	maxLags := maxLags
@@ -317,6 +318,22 @@ func (d *Driver) GetDevice(ctx context.Context, _ client.GetDeviceRequestObject)
 		dev.Model = *st.Des
 	}
 	return client.GetDevice200JSONResponse(dev), nil
+}
+
+// GetHealth reads the temperature of the status page, the only sensor of the switch.
+func (d *Driver) GetHealth(ctx context.Context, _ client.GetHealthRequestObject) (client.GetHealthResponseObject, error) {
+	st, err := d.status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var h client.Health
+	if st.Temperature != nil {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(*st.Temperature), 32); err == nil {
+			t := float32(v)
+			h.TemperatureC = &t
+		}
+	}
+	return client.GetHealth200JSONResponse(h), nil
 }
 
 // SaveConfig writes the running configuration to flash.

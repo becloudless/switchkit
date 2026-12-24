@@ -92,7 +92,7 @@ func (f *fakeSwitch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/status.json":
-		json200(map[string]string{"des": "SKS3200-8E2X", "fw_ver": "2.0.0.4", "hw_ver": "A0", "sys_macaddr": "8C:A6:82:71:CB:1C"})
+		json200(map[string]string{"des": "SKS3200-8E2X", "fw_ver": "2.0.0.4", "hw_ver": "A0", "sys_macaddr": "8C:A6:82:71:CB:1C", "temperature": "45"})
 	case "/port_setting_load.json":
 		out := map[string]any{"PortNum": "10", "PortMode": "PORT_MODE_8_PLUS_2"}
 		for i := 1; i <= 10; i++ {
@@ -308,6 +308,10 @@ func TestDetectsTheBoardAndReadsTheDevice(t *testing.T) {
 	r, err := c.GetDeviceWithResponse(context.Background())
 	if err != nil || r.JSON200 == nil || r.JSON200.Board != "sks3200-8e2x" || *r.JSON200.MacAddress != "8C:A6:82:71:CB:1C" {
 		t.Fatalf("device: %v %s", err, r.Body)
+	}
+	h, err := c.GetHealthWithResponse(context.Background())
+	if err != nil || h.JSON200 == nil || h.JSON200.TemperatureC == nil || *h.JSON200.TemperatureC != 45 {
+		t.Fatalf("health: %v %s", err, h.Body)
 	}
 	caps, _ := c.GetCapabilitiesWithResponse(context.Background())
 	if caps.JSON200.Persistence != client.ExplicitSave || *caps.JSON200.Limits.VlanTagging != client.PerVlan || caps.JSON200.PortCount != 10 {

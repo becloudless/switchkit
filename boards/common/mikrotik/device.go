@@ -17,6 +17,10 @@ func (d *Driver) GetCapabilities(_ context.Context, _ client.GetCapabilitiesRequ
 		Persistence: client.Immediate,
 		Features:    []client.Feature{},
 	}
+	if d.pages.Sys.Get != nil {
+		// every board has sensors in its sys page
+		caps.Features = append(caps.Features, client.FeatureHealth)
+	}
 	if d.pages.Stats.Get != nil {
 		caps.Features = append(caps.Features, client.FeaturePortStats)
 	}
