@@ -2,6 +2,7 @@ package mikrotik
 
 import (
 	"context"
+	"math"
 
 	"github.com/becloudless/switchkit/client"
 	"github.com/becloudless/switchkit/driver"
@@ -121,33 +122,40 @@ func (d *Driver) readSfp(ctx context.Context) ([]client.Sfp, error) {
 		s := client.Sfp{Port: d.spec.Copper + i + 1}
 		s.Vendor, s.PartNumber, s.Revision = str(vendor, i), str(partNumber, i), str(revision, i)
 		s.Serial, s.ManufactureDate, s.Type = str(serial, i), str(date, i), str(typ, i)
-		// -128 is what SwOS reports for an empty cage.
-		if v, ok := at(temp, i); ok && v != -128 {
-			c := float32(v)
+		// an empty cage, and a module without diagnostics, report -128 and zeros
+		if v, ok := at(temp, i); ok && signed(v) != noTemperature {
+			c := float32(signed(v))
 			s.TemperatureC = &c
 		}
 		s.Present = s.Vendor != nil || s.TemperatureC != nil
 		if s.Present {
-			if v, ok := at(volt, i); ok {
+			if v, ok := at(volt, i); ok && v != 0 {
 				x := float32(v) / 1000
 				s.VoltageV = &x
 			}
-			if v, ok := at(bias, i); ok {
+			if v, ok := at(bias, i); ok && v != 0 {
 				x := float32(v)
 				s.TxBiasMa = &x
 			}
 			if v, ok := at(tx, i); ok {
-				x := float32(v) / 10000
-				s.TxPowerDbm = &x
+				s.TxPowerDbm = dBm(v)
 			}
 			if v, ok := at(rx, i); ok {
-				x := float32(v) / 10000
-				s.RxPowerDbm = &x
+				s.RxPowerDbm = dBm(v)
 			}
 		}
 		out[i] = s
 	}
 	return out, nil
+}
+
+// dBm converts an optical power of the wire, in units of 0.1 µW; nil without light.
+func dBm(v int64) *float32 {
+	if v <= 0 {
+		return nil
+	}
+	x := float32(10 * math.Log10(float64(v)/10000))
+	return &x
 }
 
 // ListSfp returns the transceiver diagnostics of every SFP port.

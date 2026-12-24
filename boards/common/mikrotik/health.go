@@ -13,22 +13,21 @@ import (
 // noTemperature is what a board sends for a sensor it does not have.
 const noTemperature = -128
 
-// temperature reads a signed field, which the wire gives as 16 or 32 bit two's
-// complement.
+// signed reads a 16 or 32 bit two's complement wire value.
+func signed(v int64) int64 {
+	if v > math.MaxUint16 {
+		return int64(int32(uint32(v)))
+	}
+	return int64(int16(uint16(v)))
+}
+
+// temperature reads a signed field.
 func (r rec) temperature(name string) *float32 {
 	v, ok := r.int(name)
-	if !ok {
+	if !ok || signed(v) == noTemperature {
 		return nil
 	}
-	if v > math.MaxUint16 {
-		v = int64(int32(uint32(v)))
-	} else {
-		v = int64(int16(uint16(v)))
-	}
-	if v == noTemperature {
-		return nil
-	}
-	f := float32(v)
+	f := float32(signed(v))
 	return &f
 }
 
